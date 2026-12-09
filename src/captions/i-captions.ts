@@ -2,6 +2,7 @@ export interface ICaptionWord {
   text: string
   start: number
   end: number
+  emphasis?: boolean
 }
 
 export interface ICaptionsProps extends Record<string, unknown> {

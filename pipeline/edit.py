@@ -6,53 +6,23 @@ import json
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
+
+from audio import audio_graph
+from color import build_color_filter
+from keywords import mark_keywords
+from tools import FFMPEG, FFPROBE, PIPELINE_DIR, fail, run, status
 
 MIN_SEG = 0.34
 PAD_PRE = 0.04
 PAD_POST = 0.06
 AUDIO_EDGE = 0.012
 CHUNK_SIZE = 12
+ZOOM_SCALE = 1.1
 CAPTION_FPS_MAX = 30
-CAPTIONS_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "render-captions.mjs"
-
-
-def status(message):
-    print(f"STATUS\t{message}", flush=True)
-
-
-def fail(message):
-    print(f"ERROR\t{message}", flush=True)
-    sys.exit(1)
-
-
-def tool(name):
-    bundled = Path("/opt/homebrew/opt/ffmpeg-full/bin") / name
-    if bundled.exists():
-        return str(bundled)
-    return name
-
-
-FFMPEG = tool("ffmpeg")
-FFPROBE = tool("ffprobe")
-
-
-def run(cmd, label):
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    assert proc.stderr is not None
-    tail = ""
-    for line in proc.stderr:
-        if "time=" in line:
-            tail = line.strip()
-        elif "UDTA parsing failed" in line or "NISC18030" in line:
-            continue
-        elif "Error" in line or "Invalid" in line:
-            tail = line.strip()
-    code = proc.wait()
-    if code != 0:
-        raise RuntimeError(tail or f"ffmpeg завершился с ошибкой на шаге «{label}»")
+CAPTIONS_SCRIPT = PIPELINE_DIR.parent / "scripts" / "render-captions.mjs"
+LOOKS = ("none", "film", "warm", "cool")
 
 
 def probe(path):
@@ -299,13 +269,20 @@ def render_captions(words, work, info, duration):
     return overlay
 
 
-def piece_graph(segments, fps):
+def zoom_filter(width, height):
+    crop_w = int(width / ZOOM_SCALE) // 2 * 2
+    crop_h = int(height / ZOOM_SCALE) // 2 * 2
+    return f",crop={crop_w}:{crop_h},scale={width}:{height}:flags=lanczos,setsar=1"
+
+
+def piece_graph(segments, fps, offset, info, zoom, color):
     parts = []
     for index, (start, end) in enumerate(segments):
         dur = end - start
         edge = min(AUDIO_EDGE, dur / 3)
+        zoomed = zoom_filter(info["width"], info["height"]) if zoom and (offset + index) % 2 else ""
         parts.append(
-            f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS,fps={fps},format=yuv420p[v{index}]"
+            f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS,fps={fps}{zoomed},format=yuv420p[v{index}]"
         )
         parts.append(
             "[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS,"
@@ -319,7 +296,11 @@ def piece_graph(segments, fps):
             )
         )
     joined = "".join(f"[v{index}][a{index}]" for index in range(len(segments)))
-    parts.append(f"{joined}concat=n={len(segments)}:v=1:a=1[vc][aout]")
+    if color:
+        parts.append(f"{joined}concat=n={len(segments)}:v=1:a=1[vraw][aout]")
+        parts.append(f"[vraw]{color},format=yuv420p[vc]")
+    else:
+        parts.append(f"{joined}concat=n={len(segments)}:v=1:a=1[vc][aout]")
     return ";\n".join(parts)
 
 
@@ -346,7 +327,8 @@ def encode_args(output, faststart):
     return args
 
 
-def render_chunks(source, segments, work, fps):
+def render_chunks(source, segments, work, info, zoom, color):
+    fps = info["fps"]
     chunk_dir = work / "chunks"
     chunk_dir.mkdir()
     paths = []
@@ -369,7 +351,7 @@ def render_chunks(source, segments, work, fps):
                 "-i",
                 str(source),
                 "-filter_complex",
-                piece_graph(group, fps),
+                piece_graph(group, fps, offset, info, zoom, color),
                 "-map",
                 "[vc]",
                 "-map",
@@ -382,7 +364,7 @@ def render_chunks(source, segments, work, fps):
     return paths
 
 
-def join_chunks(paths, overlay, output, fps):
+def join_chunks(paths, overlay, output, fps, clean_audio, music, duration):
     parts = []
     inputs = []
     for index, path in enumerate(paths):
@@ -398,7 +380,13 @@ def join_chunks(paths, overlay, output, fps):
     inputs.extend(["-i", str(overlay)])
     parts.append(f"[{overlay_index}:v]setpts=PTS-STARTPTS[ov]")
     parts.append(f"[vc][ov]overlay=0:H-h:eof_action=pass:format=auto,format=yuv420p[vout]")
-    status("Вшиваю субтитры")
+    music_index = None
+    if music:
+        music_index = overlay_index + 1
+        inputs.extend(["-stream_loop", "-1", "-i", str(music)])
+    sound, audio_out = audio_graph("aout", clean_audio, music_index, duration)
+    parts.extend(sound)
+    status("Вшиваю субтитры и свожу звук" if clean_audio or music else "Вшиваю субтитры")
     run(
         [
             FFMPEG,
@@ -409,7 +397,7 @@ def join_chunks(paths, overlay, output, fps):
             "-map",
             "[vout]",
             "-map",
-            "[aout]",
+            f"[{audio_out}]",
             *encode_args(output, True),
         ],
         "субтитры",
@@ -422,6 +410,12 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--min-silence", type=float, default=0.5)
     parser.add_argument("--language", default="ru")
+    parser.add_argument("--clean-audio", action="store_true")
+    parser.add_argument("--auto-color", action="store_true")
+    parser.add_argument("--zoom-cuts", action="store_true")
+    parser.add_argument("--keywords", action="store_true")
+    parser.add_argument("--look", choices=LOOKS, default="none")
+    parser.add_argument("--music")
     args = parser.parse_args()
 
     source = Path(args.input)
@@ -430,6 +424,9 @@ def main():
         fail("Видео не найдено")
     if args.min_silence < 0.2 or args.min_silence > 3:
         fail("Слишком странный порог паузы")
+    music = Path(args.music) if args.music else None
+    if music and not music.is_file():
+        fail("Файл музыки не найден")
     output.parent.mkdir(parents=True, exist_ok=True)
 
     work = Path(tempfile.mkdtemp(prefix="cutter-"))
@@ -469,10 +466,14 @@ def main():
         if not words:
             fail("Речь не распозналась, субтитры не из чего собрать")
 
+        if args.keywords:
+            words = mark_keywords(words)
+
         duration = sum(end - start for start, end in segments)
         overlay = render_captions(words, work, info, duration)
-        chunks = render_chunks(source, segments, work, info["fps"])
-        join_chunks(chunks, overlay, output, info["fps"])
+        color = build_color_filter(source, segments, work, args.auto_color, args.look)
+        chunks = render_chunks(source, segments, work, info, args.zoom_cuts, color)
+        join_chunks(chunks, overlay, output, info["fps"], args.clean_audio, music, duration)
         status("Готово")
     except RuntimeError as error:
         fail(str(error))

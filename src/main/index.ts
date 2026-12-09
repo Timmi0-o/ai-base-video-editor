@@ -2,9 +2,10 @@ import { spawn, type ChildProcess } from 'child_process'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync } from 'fs'
 import path from 'path'
-import type { ICutProgress, ICutRequest } from '../shared/i-cut'
+import type { ICutEnhancements, ICutProgress, ICutRequest } from '../shared/i-cut'
 
 const languages = new Set(['ru', 'en', 'auto'])
+const looks = new Set(['none', 'film', 'warm', 'cool'])
 
 let mainWindow: BrowserWindow | null = null
 let cutProcess: ChildProcess | null = null
@@ -31,7 +32,7 @@ function stopCut(): void {
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 760,
-    height: 680,
+    height: 900,
     minWidth: 640,
     minHeight: 560,
     title: 'Нарезка',
@@ -56,16 +57,46 @@ function createWindow(): void {
   }
 }
 
+function field(value: object, key: string): unknown {
+  return Reflect.get(value, key)
+}
+
+function isEnhancements(value: unknown): value is ICutEnhancements {
+  if (!value || typeof value !== 'object') return false
+  const look = field(value, 'look')
+  const musicPath = field(value, 'musicPath')
+  return (
+    typeof field(value, 'cleanAudio') === 'boolean' &&
+    typeof field(value, 'autoColor') === 'boolean' &&
+    typeof field(value, 'zoomCuts') === 'boolean' &&
+    typeof field(value, 'keywords') === 'boolean' &&
+    typeof look === 'string' &&
+    looks.has(look) &&
+    (musicPath === null || typeof musicPath === 'string')
+  )
+}
+
 function isCutRequest(value: unknown): value is ICutRequest {
   if (!value || typeof value !== 'object') return false
-  const request = value as Record<string, unknown>
+  const language = field(value, 'language')
   return (
-    typeof request.inputPath === 'string' &&
-    typeof request.outputPath === 'string' &&
-    typeof request.minSilenceSeconds === 'number' &&
-    typeof request.language === 'string' &&
-    languages.has(request.language)
+    typeof field(value, 'inputPath') === 'string' &&
+    typeof field(value, 'outputPath') === 'string' &&
+    typeof field(value, 'minSilenceSeconds') === 'number' &&
+    typeof language === 'string' &&
+    languages.has(language) &&
+    isEnhancements(field(value, 'enhancements'))
   )
+}
+
+function enhancementArgs(enhancements: ICutEnhancements): string[] {
+  const args = ['--look', enhancements.look]
+  if (enhancements.cleanAudio) args.push('--clean-audio')
+  if (enhancements.autoColor) args.push('--auto-color')
+  if (enhancements.zoomCuts) args.push('--zoom-cuts')
+  if (enhancements.keywords) args.push('--keywords')
+  if (enhancements.musicPath) args.push('--music', enhancements.musicPath)
+  return args
 }
 
 function runCut(request: ICutRequest): Promise<void> {
@@ -75,6 +106,10 @@ function runCut(request: ICutRequest): Promise<void> {
   }
   if (!existsSync(request.inputPath)) {
     return Promise.reject(new Error('Видео не найдено'))
+  }
+  const { musicPath } = request.enhancements
+  if (musicPath && !existsSync(musicPath)) {
+    return Promise.reject(new Error('Файл музыки не найден'))
   }
 
   return new Promise((resolve, reject) => {
@@ -89,7 +124,8 @@ function runCut(request: ICutRequest): Promise<void> {
         '--min-silence',
         String(request.minSilenceSeconds),
         '--language',
-        request.language
+        request.language,
+        ...enhancementArgs(request.enhancements)
       ],
       { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
     )
@@ -138,6 +174,15 @@ app.whenReady().then(() => {
       title: 'Выбери видео',
       properties: ['openFile'],
       filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v'] }]
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  ipcMain.handle('cut:select-music', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Выбери музыку',
+      properties: ['openFile'],
+      filters: [{ name: 'Аудио', extensions: ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg'] }]
     })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })

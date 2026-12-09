@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react'
+import type { ICutEnhancements } from '../../../../shared/i-cut'
+import { CutEnhancements } from '@/components/cut-enhancements'
+import { fileLabel } from '@/utils/file-label'
 import styles from './cut-screen.module.css'
+
+const defaultEnhancements: ICutEnhancements = {
+  cleanAudio: true,
+  autoColor: true,
+  zoomCuts: true,
+  keywords: false,
+  look: 'none',
+  musicPath: null
+}
 
 type IPhase = 'idle' | 'running' | 'done' | 'error'
 type ILanguage = 'ru' | 'en' | 'auto'
@@ -13,16 +25,12 @@ function suggestedOutput(inputPath: string): string {
   return `${directory}/${stem}-нарезка.mp4`
 }
 
-function fileLabel(filePath: string): string {
-  const slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))
-  return slash >= 0 ? filePath.slice(slash + 1) : filePath
-}
-
 export function CutScreen() {
   const [inputPath, setInputPath] = useState<string | null>(null)
   const [outputPath, setOutputPath] = useState<string | null>(null)
   const [minSilenceSeconds, setMinSilenceSeconds] = useState(0.5)
   const [language, setLanguage] = useState<ILanguage>('ru')
+  const [enhancements, setEnhancements] = useState(defaultEnhancements)
   const [phase, setPhase] = useState<IPhase>('idle')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -51,6 +59,12 @@ export function CutScreen() {
     if (nextPath) setOutputPath(nextPath)
   }
 
+  const chooseMusic = async () => {
+    if (!window.cut) return
+    const musicPath = await window.cut.selectMusic()
+    if (musicPath) setEnhancements((current) => ({ ...current, musicPath }))
+  }
+
   const start = async () => {
     if (!window.cut || !inputPath || !outputPath) return
     setPhase('running')
@@ -61,7 +75,8 @@ export function CutScreen() {
         inputPath,
         outputPath,
         minSilenceSeconds,
-        language
+        language,
+        enhancements
       })
       setPhase('done')
       setStatus('Готово')
@@ -129,6 +144,13 @@ export function CutScreen() {
               <option value="auto">Определить</option>
             </select>
           </label>
+
+          <CutEnhancements
+            value={enhancements}
+            disabled={phase === 'running'}
+            onChange={setEnhancements}
+            onChooseMusic={() => void chooseMusic()}
+          />
 
           <div className={styles.actions}>
             <button className={styles.secondary} type="button" onClick={() => void chooseVideo()}>

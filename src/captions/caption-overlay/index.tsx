@@ -17,6 +17,7 @@ const INDICATOR_SPRING = { damping: 13, stiffness: 210, mass: 0.7 }
 const POP_SPRING = { damping: 9, stiffness: 260, mass: 0.6 }
 const ENTER_SPRING = { damping: 15, stiffness: 170, mass: 0.8 }
 const EXIT_SECONDS = 0.14
+const KEYWORD_COLOR = '#FCD34D'
 
 function useCaptionFont(): boolean {
   const [ready, setReady] = useState(false)
@@ -132,7 +133,7 @@ export function CaptionOverlay({ words, videoWidth, videoHeight }: ICaptionsProp
               fontWeight: CAPTION_WEIGHT,
               fontSize,
               whiteSpace: 'pre',
-              color: '#ffffff',
+              color: item.word.emphasis && index !== current ? KEYWORD_COLOR : '#ffffff',
               opacity: index > current ? 0.86 : 1,
               transform: index === current ? `scale(${popScale})` : undefined,
               transformOrigin: '50% 60%'
