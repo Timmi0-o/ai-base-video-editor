@@ -12,7 +12,7 @@ from pathlib import Path
 from audio import audio_graph
 from color import build_color_filter
 from keywords import mark_keywords
-from tools import FFMPEG, FFPROBE, PIPELINE_DIR, fail, run, status
+from tools import FFMPEG, FFPROBE, PIPELINE_DIR, fail, progress, run, stage, status
 
 MIN_SEG = 0.34
 PAD_PRE = 0.04
@@ -260,6 +260,8 @@ def render_captions(words, work, info, duration):
             kind, _, text = line.rstrip("\n").partition("\t")
             if kind == "STATUS":
                 status(text)
+            elif kind == "PROGRESS":
+                progress(float(text))
             elif kind == "ERROR":
                 message = text
         code = proc.wait()
@@ -339,6 +341,7 @@ def render_chunks(source, segments, work, info, zoom, color):
         seek = max(0.0, group[0][0] - 1.0)
         span = group[-1][1] - seek + 1.0
         status(f"Собираю фрагмент {chunk_index + 1} из {total}")
+        progress(chunk_index / total)
         run(
             [
                 FFMPEG,
@@ -386,6 +389,7 @@ def join_chunks(paths, overlay, output, fps, clean_audio, music, duration):
         inputs.extend(["-stream_loop", "-1", "-i", str(music)])
     sound, audio_out = audio_graph("aout", clean_audio, music_index, duration)
     parts.extend(sound)
+    stage("final")
     status("Вшиваю субтитры и свожу звук" if clean_audio or music else "Вшиваю субтитры")
     run(
         [
@@ -401,6 +405,7 @@ def join_chunks(paths, overlay, output, fps, clean_audio, music, duration):
             *encode_args(output, True),
         ],
         "субтитры",
+        duration,
     )
 
 
@@ -431,6 +436,7 @@ def main():
 
     work = Path(tempfile.mkdtemp(prefix="cutter-"))
     try:
+        stage("prepare")
         status("Читаю видео")
         info = probe(source)
         if not info["has_audio"]:
@@ -454,24 +460,32 @@ def main():
                 str(audio),
             ],
             "звук",
+            info["duration"],
         )
 
+        stage("silence")
         status("Ищу паузы")
         segments = speech_segments(detect_silences(audio, args.min_silence), info["duration"])
         if not segments:
             fail("Не нашёл речь, которую можно оставить")
 
+        stage("speech")
         status("Распознаю речь")
         words = map_words(words_from(transcribe(audio, args.language)), segments)
         if not words:
             fail("Речь не распозналась, субтитры не из чего собрать")
 
         if args.keywords:
+            stage("keywords")
             words = mark_keywords(words)
 
         duration = sum(end - start for start, end in segments)
+        stage("captions")
         overlay = render_captions(words, work, info, duration)
+        if args.auto_color or args.look != "none":
+            stage("color")
         color = build_color_filter(source, segments, work, args.auto_color, args.look)
+        stage("montage")
         chunks = render_chunks(source, segments, work, info, args.zoom_cuts, color)
         join_chunks(chunks, overlay, output, info["fps"], args.clean_audio, music, duration)
         status("Готово")

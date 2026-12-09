@@ -17,6 +17,18 @@ export interface ICutRequest {
   enhancements: ICutEnhancements
 }
 
+export type ICutStage =
+  | 'prepare'
+  | 'silence'
+  | 'speech'
+  | 'keywords'
+  | 'captions'
+  | 'color'
+  | 'montage'
+  | 'final'
+
 export interface ICutProgress {
   message: string
+  stage: ICutStage | null
+  fraction: number | null
 }

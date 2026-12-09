@@ -11,6 +11,9 @@
   --field-bg: #fff;
   --field-border: rgb(24 24 27 / 0.14);
   --danger: #be123c;
+  --accent: #4f46e5;
+  --accent-soft: rgb(79 70 229 / 0.14);
+  --success: #16a34a;
   --ring: #18181b;
   color-scheme: light;
   font-family: 'Inter Variable', Inter, system-ui, sans-serif;
@@ -32,6 +35,9 @@
     --field-bg: #18181b;
     --field-border: rgb(255 255 255 / 0.14);
     --danger: #fb7185;
+    --accent: #818cf8;
+    --accent-soft: rgb(129 140 248 / 0.18);
+    --success: #4ade80;
     --ring: #f4f4f5;
     color-scheme: dark;
   }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { ICutEnhancements } from '../../../../shared/i-cut'
+import type { ICutEnhancements, ICutProgress, ICutStage } from '../../../../shared/i-cut'
 import { CutEnhancements } from '@/components/cut-enhancements'
+import { CutProgress } from '@/components/cut-progress'
 import { fileLabel } from '@/utils/file-label'
 import styles from './cut-screen.module.css'
 
@@ -15,6 +16,17 @@ const defaultEnhancements: ICutEnhancements = {
 
 type IPhase = 'idle' | 'running' | 'done' | 'error'
 type ILanguage = 'ru' | 'en' | 'auto'
+
+const emptyProgress: ICutProgress = { message: '', stage: null, fraction: null }
+
+function runStages(enhancements: ICutEnhancements): ICutStage[] {
+  const stages: ICutStage[] = ['prepare', 'silence', 'speech']
+  if (enhancements.keywords) stages.push('keywords')
+  stages.push('captions')
+  if (enhancements.autoColor || enhancements.look !== 'none') stages.push('color')
+  stages.push('montage', 'final')
+  return stages
+}
 
 function suggestedOutput(inputPath: string): string {
   const slash = Math.max(inputPath.lastIndexOf('/'), inputPath.lastIndexOf('\\'))
@@ -32,14 +44,14 @@ export function CutScreen() {
   const [language, setLanguage] = useState<ILanguage>('ru')
   const [enhancements, setEnhancements] = useState(defaultEnhancements)
   const [phase, setPhase] = useState<IPhase>('idle')
-  const [status, setStatus] = useState('')
+  const [progress, setProgress] = useState(emptyProgress)
+  const [stages, setStages] = useState<ICutStage[]>([])
+  const [startedAt, setStartedAt] = useState(0)
   const [error, setError] = useState('')
 
   useEffect(() => {
     if (!window.cut) return
-    window.cut.onProgress((progress) => {
-      setStatus(progress.message)
-    })
+    window.cut.onProgress(setProgress)
   }, [])
 
   const chooseVideo = async () => {
@@ -49,7 +61,7 @@ export function CutScreen() {
     setInputPath(nextPath)
     setOutputPath(suggestedOutput(nextPath))
     setPhase('idle')
-    setStatus('')
+    setProgress(emptyProgress)
     setError('')
   }
 
@@ -69,7 +81,9 @@ export function CutScreen() {
     if (!window.cut || !inputPath || !outputPath) return
     setPhase('running')
     setError('')
-    setStatus('Запускаю')
+    setProgress({ ...emptyProgress, message: 'Запускаю' })
+    setStages(runStages(enhancements))
+    setStartedAt(Date.now())
     try {
       await window.cut.start({
         inputPath,
@@ -79,7 +93,6 @@ export function CutScreen() {
         enhancements
       })
       setPhase('done')
-      setStatus('Готово')
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : 'Не удалось собрать ролик'
       setPhase('error')
@@ -153,7 +166,12 @@ export function CutScreen() {
           />
 
           <div className={styles.actions}>
-            <button className={styles.secondary} type="button" onClick={() => void chooseVideo()}>
+            <button
+              className={styles.secondary}
+              type="button"
+              disabled={phase === 'running'}
+              onClick={() => void chooseVideo()}
+            >
               {inputPath ? 'Другое видео' : 'Выбрать видео'}
             </button>
             <button
@@ -177,7 +195,9 @@ export function CutScreen() {
             </button>
           ) : null}
 
-          {phase === 'running' || phase === 'done' ? <p className={styles.status}>{status}</p> : null}
+          {phase !== 'idle' && stages.length ? (
+            <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
+          ) : null}
           {phase === 'error' ? <p className={styles.error}>{error}</p> : null}
           {phase === 'done' && outputPath ? (
             <button className={styles.link} type="button" onClick={() => void window.cut.reveal(outputPath)}>

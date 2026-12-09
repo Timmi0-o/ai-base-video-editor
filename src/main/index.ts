@@ -2,10 +2,11 @@ import { spawn, type ChildProcess } from 'child_process'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync } from 'fs'
 import path from 'path'
-import type { ICutEnhancements, ICutProgress, ICutRequest } from '../shared/i-cut'
+import type { ICutEnhancements, ICutProgress, ICutRequest, ICutStage } from '../shared/i-cut'
 
 const languages = new Set(['ru', 'en', 'auto'])
 const looks = new Set(['none', 'film', 'warm', 'cool'])
+const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'captions', 'color', 'montage', 'final']
 
 let mainWindow: BrowserWindow | null = null
 let cutProcess: ChildProcess | null = null
@@ -14,9 +15,12 @@ function pipelinePath(): string {
   return path.join(path.resolve(import.meta.dirname, '../..'), 'pipeline', 'edit.py')
 }
 
-function sendProgress(message: string): void {
-  const progress: ICutProgress = { message }
+function sendProgress(progress: ICutProgress): void {
   mainWindow?.webContents.send('cut:progress', progress)
+}
+
+function parseStage(value: string): ICutStage | null {
+  return stages.find((stage) => stage === value) ?? null
 }
 
 function stopCut(): void {
@@ -136,13 +140,29 @@ function runCut(request: ICutRequest): Promise<void> {
     child.stderr?.setEncoding('utf8')
 
     let stdoutBuffer = ''
+    const progress: ICutProgress = { message: '', stage: null, fraction: null }
     child.stdout?.on('data', (chunk: string) => {
       stdoutBuffer += chunk
       const lines = stdoutBuffer.split('\n')
       stdoutBuffer = lines.pop() ?? ''
       for (const line of lines) {
-        if (line.startsWith('STATUS\t')) sendProgress(line.slice('STATUS\t'.length))
-        if (line.startsWith('ERROR\t')) errorText = line.slice('ERROR\t'.length)
+        const [kind, value = ''] = line.split('\t', 2)
+        if (kind === 'ERROR') {
+          errorText = value
+          continue
+        }
+        if (kind === 'STAGE') {
+          progress.stage = parseStage(value)
+          progress.fraction = null
+        } else if (kind === 'PROGRESS') {
+          const fraction = Number(value)
+          progress.fraction = Number.isFinite(fraction) ? fraction : null
+        } else if (kind === 'STATUS') {
+          progress.message = value
+        } else {
+          continue
+        }
+        sendProgress({ ...progress })
       }
     })
     child.stderr?.on('data', (chunk: string) => {

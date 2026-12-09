@@ -3,7 +3,7 @@
 import math
 import re
 
-from tools import status
+from tools import progress, status
 
 MODEL = "mlx-community/Qwen3-4B-Instruct-2507-4bit"
 CHUNK_WORDS = 120
@@ -44,6 +44,7 @@ def mark_keywords(words):
         total = math.ceil(len(words) / CHUNK_WORDS)
         for chunk_index, offset in enumerate(range(0, len(words), CHUNK_WORDS)):
             status(f"Ищу ключевые слова {chunk_index + 1} из {total}")
+            progress(chunk_index / total)
             chunk = words[offset : offset + CHUNK_WORDS]
             for index in pick_indices(model, tokenizer, generate, chunk):
                 chunk[index]["emphasis"] = True

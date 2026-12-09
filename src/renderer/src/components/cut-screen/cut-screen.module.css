@@ -139,12 +139,6 @@
   text-underline-offset: 3px;
 }
 
-.status {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
 .error {
   margin: 0;
   font-size: 13px;

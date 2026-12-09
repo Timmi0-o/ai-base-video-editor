@@ -47,6 +47,7 @@ const serveUrl = await bundle({
 const composition = await selectComposition({ serveUrl, id: 'captions', inputProps })
 
 let shown = -1
+status('Рисую субтитры')
 await renderMedia({
   serveUrl,
   composition,
@@ -62,7 +63,7 @@ await renderMedia({
     const percent = Math.floor(progress * 100)
     if (percent !== shown) {
       shown = percent
-      status(`Рисую субтитры ${percent}%`)
+      console.log(`PROGRESS\t${progress.toFixed(3)}`)
     }
   }
 })
