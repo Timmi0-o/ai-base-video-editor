@@ -6,22 +6,21 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-from audio import audio_graph
+from cache import digest, read_json, source_identity, write_json
+from captions import CaptionPieces
 from color import build_color_filter
 from keywords import mark_keywords
-from tools import FFMPEG, FFPROBE, PIPELINE_DIR, fail, progress, run, stage, status
+from montage import join_chunks, plan_chunks, render_montage, snap_segments
+from tools import FFMPEG, FFPROBE, fail, run, stage, start_log, status
 
 MIN_SEG = 0.34
 PAD_PRE = 0.04
 PAD_POST = 0.06
-AUDIO_EDGE = 0.012
-CHUNK_SIZE = 12
-ZOOM_SCALE = 1.1
-CAPTION_FPS_MAX = 30
-CAPTIONS_SCRIPT = PIPELINE_DIR.parent / "scripts" / "render-captions.mjs"
+WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
 LOOKS = ("none", "film", "warm", "cool")
 
 
@@ -123,7 +122,7 @@ def transcribe(audio_path, language):
         fail("Не установлен mlx-whisper. Он нужен, чтобы поставить субтитры.")
 
     options = {
-        "path_or_hf_repo": "mlx-community/whisper-large-v3-turbo",
+        "path_or_hf_repo": WHISPER_MODEL,
         "word_timestamps": True,
         "verbose": False,
         "condition_on_previous_text": True,
@@ -214,199 +213,16 @@ def map_words(words, segments):
     return mapped
 
 
-def node_binary():
-    found = shutil.which("node")
-    if found:
-        return found
-    for candidate in ("/opt/homebrew/bin/node", "/usr/local/bin/node"):
-        if Path(candidate).exists():
-            return candidate
-    fail("Не найден Node.js. Он нужен, чтобы нарисовать субтитры.")
-
-
-def fps_value(rate):
-    num, den = rate.split("/")
-    return float(num) / float(den)
-
-
-def render_captions(words, work, info, duration):
-    props = work / "captions.json"
-    overlay = work / "captions.mov"
-    props.write_text(
-        json.dumps(
-            {
-                "words": words,
-                "videoWidth": info["width"],
-                "videoHeight": info["height"],
-                "fps": min(fps_value(info["fps"]), CAPTION_FPS_MAX),
-                "durationInSeconds": duration,
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    log_path = work / "captions.log"
-    with log_path.open("w", encoding="utf-8") as log:
-        proc = subprocess.Popen(
-            [node_binary(), str(CAPTIONS_SCRIPT), "--props", str(props), "--out", str(overlay)],
-            cwd=str(CAPTIONS_SCRIPT.parent.parent),
-            stdout=subprocess.PIPE,
-            stderr=log,
-            text=True,
-        )
-        assert proc.stdout is not None
-        message = ""
-        for line in proc.stdout:
-            kind, _, text = line.rstrip("\n").partition("\t")
-            if kind == "STATUS":
-                status(text)
-            elif kind == "PROGRESS":
-                progress(float(text))
-            elif kind == "ERROR":
-                message = text
-        code = proc.wait()
-    if code != 0:
-        errors = log_path.read_text(encoding="utf-8").strip().splitlines()
-        raise RuntimeError(message or (errors[-1] if errors else "Не получилось нарисовать субтитры"))
-    return overlay
-
-
-def zoom_filter(width, height):
-    crop_w = int(width / ZOOM_SCALE) // 2 * 2
-    crop_h = int(height / ZOOM_SCALE) // 2 * 2
-    return f",crop={crop_w}:{crop_h},scale={width}:{height}:flags=lanczos,setsar=1"
-
-
-def piece_graph(segments, fps, offset, info, zoom, color):
-    parts = []
-    for index, (start, end) in enumerate(segments):
-        dur = end - start
-        edge = min(AUDIO_EDGE, dur / 3)
-        zoomed = zoom_filter(info["width"], info["height"]) if zoom and (offset + index) % 2 else ""
-        parts.append(
-            f"[0:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS,fps={fps}{zoomed},format=yuv420p[v{index}]"
-        )
-        parts.append(
-            "[0:a]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS,"
-            "afade=t=in:st=0:d={edge:.3f},afade=t=out:st={out_st:.3f}:d={edge:.3f},"
-            "aformat=sample_fmts=fltp:channel_layouts=mono:sample_rates=48000[a{index}]".format(
-                start=start,
-                end=end,
-                edge=edge,
-                out_st=max(0.0, dur - edge),
-                index=index,
-            )
-        )
-    joined = "".join(f"[v{index}][a{index}]" for index in range(len(segments)))
-    if color:
-        parts.append(f"{joined}concat=n={len(segments)}:v=1:a=1[vraw][aout]")
-        parts.append(f"[vraw]{color},format=yuv420p[vc]")
-    else:
-        parts.append(f"{joined}concat=n={len(segments)}:v=1:a=1[vc][aout]")
-    return ";\n".join(parts)
-
-
-def encode_args(output, faststart):
-    args = [
-        "-c:v",
-        "h264_videotoolbox",
-        "-b:v",
-        "10M",
-        "-maxrate",
-        "14M",
-        "-bufsize",
-        "20M",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "160k",
-    ]
-    if faststart:
-        args.extend(["-movflags", "+faststart"])
-    args.append(str(output))
-    return args
-
-
-def render_chunks(source, segments, work, info, zoom, color):
-    fps = info["fps"]
-    chunk_dir = work / "chunks"
-    chunk_dir.mkdir()
-    paths = []
-    total = (len(segments) + CHUNK_SIZE - 1) // CHUNK_SIZE
-    for chunk_index, offset in enumerate(range(0, len(segments), CHUNK_SIZE)):
-        group = segments[offset : offset + CHUNK_SIZE]
-        path = chunk_dir / f"chunk_{offset:03d}.mp4"
-        seek = max(0.0, group[0][0] - 1.0)
-        span = group[-1][1] - seek + 1.0
-        status(f"Собираю фрагмент {chunk_index + 1} из {total}")
-        progress(chunk_index / total)
-        run(
-            [
-                FFMPEG,
-                "-y",
-                "-copyts",
-                "-ss",
-                f"{seek:.3f}",
-                "-t",
-                f"{span:.3f}",
-                "-i",
-                str(source),
-                "-filter_complex",
-                piece_graph(group, fps, offset, info, zoom, color),
-                "-map",
-                "[vc]",
-                "-map",
-                "[aout]",
-                *encode_args(path, False),
-            ],
-            f"фрагмент {chunk_index + 1}",
-        )
-        paths.append(path)
-    return paths
-
-
-def join_chunks(paths, overlay, output, fps, clean_audio, music, duration):
-    parts = []
-    inputs = []
-    for index, path in enumerate(paths):
-        inputs.extend(["-i", str(path)])
-        parts.append(f"[{index}:v]fps={fps},format=yuv420p,setpts=PTS-STARTPTS[v{index}]")
-        parts.append(
-            f"[{index}:a]aformat=sample_fmts=fltp:channel_layouts=mono:sample_rates=48000,"
-            f"asetpts=PTS-STARTPTS[a{index}]"
-        )
-    joined = "".join(f"[v{index}][a{index}]" for index in range(len(paths)))
-    parts.append(f"{joined}concat=n={len(paths)}:v=1:a=1[vc][aout]")
-    overlay_index = len(paths)
-    inputs.extend(["-i", str(overlay)])
-    parts.append(f"[{overlay_index}:v]setpts=PTS-STARTPTS[ov]")
-    parts.append(f"[vc][ov]overlay=0:H-h:eof_action=pass:format=auto,format=yuv420p[vout]")
-    music_index = None
-    if music:
-        music_index = overlay_index + 1
-        inputs.extend(["-stream_loop", "-1", "-i", str(music)])
-    sound, audio_out = audio_graph("aout", clean_audio, music_index, duration)
-    parts.extend(sound)
-    stage("final")
-    status("Вшиваю субтитры и свожу звук" if clean_audio or music else "Вшиваю субтитры")
-    run(
-        [
-            FFMPEG,
-            "-y",
-            *inputs,
-            "-filter_complex",
-            ";\n".join(parts),
-            "-map",
-            "[vout]",
-            "-map",
-            f"[{audio_out}]",
-            *encode_args(output, True),
-        ],
-        "субтитры",
-        duration,
-    )
+def recognize(source, audio, language, limit):
+    key = digest("speech", WHISPER_MODEL, source_identity(source), language, limit)
+    cached = read_json("speech", key)
+    if cached is not None:
+        status("Речь уже распознана, беру из кэша")
+        return cached
+    status("Распознаю речь")
+    words = words_from(transcribe(audio, language))
+    write_json("speech", key, words)
+    return words
 
 
 def main():
@@ -421,7 +237,9 @@ def main():
     parser.add_argument("--keywords", action="store_true")
     parser.add_argument("--look", choices=LOOKS, default="none")
     parser.add_argument("--music")
+    parser.add_argument("--preview-seconds", type=float)
     args = parser.parse_args()
+    start_log(sys.argv[1:])
 
     source = Path(args.input)
     output = Path(args.output)
@@ -435,12 +253,17 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
 
     work = Path(tempfile.mkdtemp(prefix="cutter-"))
+    captions = None
     try:
         stage("prepare")
         status("Читаю видео")
         info = probe(source)
         if not info["has_audio"]:
             fail("В видео нет звука, паузы не из чего вырезать")
+        limit = None
+        if args.preview_seconds and args.preview_seconds < info["duration"]:
+            limit = args.preview_seconds
+            info["duration"] = limit
 
         status("Извлекаю звук")
         audio = work / "audio.wav"
@@ -450,6 +273,7 @@ def main():
                 "-y",
                 "-i",
                 str(source),
+                *(["-t", f"{limit:.3f}"] if limit else []),
                 "-vn",
                 "-ac",
                 "1",
@@ -468,10 +292,10 @@ def main():
         segments = speech_segments(detect_silences(audio, args.min_silence), info["duration"])
         if not segments:
             fail("Не нашёл речь, которую можно оставить")
+        segments = snap_segments(segments, info["fps"])
 
         stage("speech")
-        status("Распознаю речь")
-        words = map_words(words_from(transcribe(audio, args.language)), segments)
+        words = map_words(recognize(source, audio, args.language, limit), segments)
         if not words:
             fail("Речь не распозналась, субтитры не из чего собрать")
 
@@ -480,18 +304,23 @@ def main():
             words = mark_keywords(words)
 
         duration = sum(end - start for start, end in segments)
-        stage("captions")
-        overlay = render_captions(words, work, info, duration)
+        chunks = plan_chunks(segments)
+        captions = CaptionPieces(words, info, duration, chunks, work)
+        captions.start()
         if args.auto_color or args.look != "none":
             stage("color")
         color = build_color_filter(source, segments, work, args.auto_color, args.look)
         stage("montage")
-        chunks = render_chunks(source, segments, work, info, args.zoom_cuts, color)
-        join_chunks(chunks, overlay, output, info["fps"], args.clean_audio, music, duration)
+        paths = render_montage(source, chunks, work, info, args.zoom_cuts, color, captions)
+        stage("final")
+        status("Свожу звук" if args.clean_audio or music else "Склеиваю ролик")
+        join_chunks(paths, work, output, args.clean_audio, music, duration)
         status("Готово")
     except RuntimeError as error:
         fail(str(error))
     finally:
+        if captions:
+            captions.stop()
         shutil.rmtree(work, ignore_errors=True)
 
 

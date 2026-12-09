@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import {
-  Captions,
   Check,
   Clapperboard,
   FileVideo,
@@ -21,12 +20,11 @@ type IStageState = 'pending' | 'active' | 'done' | 'error'
 const stageMeta: Record<ICutStage, { label: string; weight: number; icon: LucideIcon }> = {
   prepare: { label: 'Подготовка', weight: 1, icon: FileVideo },
   silence: { label: 'Поиск пауз', weight: 1, icon: Scissors },
-  speech: { label: 'Распознавание речи', weight: 5, icon: Mic },
-  keywords: { label: 'Ключевые слова', weight: 2, icon: Sparkles },
-  captions: { label: 'Субтитры', weight: 6, icon: Captions },
-  color: { label: 'Цвет', weight: 0.5, icon: Palette },
-  montage: { label: 'Монтаж', weight: 4, icon: Clapperboard },
-  final: { label: 'Финальная сборка', weight: 3, icon: PackageCheck }
+  speech: { label: 'Распознавание речи', weight: 8, icon: Mic },
+  keywords: { label: 'Ключевые слова', weight: 3, icon: Sparkles },
+  color: { label: 'Цвет', weight: 0.3, icon: Palette },
+  montage: { label: 'Монтаж и субтитры', weight: 9, icon: Clapperboard },
+  final: { label: 'Сведение звука', weight: 0.7, icon: PackageCheck }
 }
 
 interface ICutProgressProps {
@@ -51,6 +49,32 @@ function useElapsed(startedAt: number, running: boolean): number {
     return () => window.clearInterval(timer)
   }, [running])
   return now - startedAt
+}
+
+function useStageDurations(stages: ICutStage[], currentIndex: number, phase: IRunPhase, startedAt: number) {
+  const [durations, setDurations] = useState<Partial<Record<ICutStage, number>>>({})
+  const [mark, setMark] = useState({ index: 0, at: startedAt })
+
+  if (mark.at < startedAt) {
+    setMark({ index: 0, at: startedAt })
+    setDurations({})
+  }
+
+  useEffect(() => {
+    const finished = phase === 'done' ? stages.length : currentIndex
+    if (finished <= mark.index) return
+    const now = Date.now()
+    setDurations((current) => {
+      const next = { ...current }
+      for (let index = mark.index; index < finished; index += 1) {
+        next[stages[index]] = index === mark.index ? now - mark.at : 0
+      }
+      return next
+    })
+    setMark({ index: finished, at: now })
+  }, [currentIndex, phase, stages, mark])
+
+  return durations
 }
 
 function overallFraction(stages: ICutStage[], currentIndex: number, fraction: number | null): number {
@@ -84,6 +108,7 @@ export function CutProgress({ phase, stages, progress, startedAt }: ICutProgress
   const elapsed = useElapsed(startedAt, phase === 'running')
   const found = progress.stage ? stages.indexOf(progress.stage) : 0
   const currentIndex = found >= 0 ? found : 0
+  const durations = useStageDurations(stages, currentIndex, phase, startedAt)
   const overall = phase === 'done' ? 1 : overallFraction(stages, currentIndex, progress.fraction)
   const percent = Math.round(overall * 100)
   const title = phase === 'done' ? 'Ролик готов' : phase === 'error' ? 'Сборка остановилась' : 'Собираю ролик'
@@ -143,6 +168,9 @@ export function CutProgress({ phase, stages, progress, startedAt }: ICutProgress
                   </span>
                 ) : null}
               </span>
+              {state === 'done' && durations[stage] !== undefined ? (
+                <span className={styles.duration}>{formatElapsed(durations[stage] ?? 0)}</span>
+              ) : null}
             </li>
           )
         })}

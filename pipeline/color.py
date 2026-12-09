@@ -8,6 +8,7 @@ from tools import FFMPEG, status
 
 SAMPLE_FRAMES = 24
 LUT_SIZE = 33
+AUTO_SATURATION = 1.06
 
 
 def sample_frames(source, segments):
@@ -43,7 +44,7 @@ def sample_frames(source, segments):
     return frames
 
 
-def auto_color_filter(source, segments):
+def measure_correction(source, segments):
     frames = sample_frames(source, segments)
     if not frames:
         return None
@@ -54,12 +55,23 @@ def auto_color_filter(source, segments):
     means = stretched.mean(axis=0)
     gray = means.mean()
     gains = np.clip(1.0 + (gray / np.maximum(means, 1e-4) - 1.0) * 0.6, 0.85, 1.2)
-    levels = ":".join(
-        f"{channel}imin={low[index]:.4f}:{channel}imax={high[index]:.4f}"
-        for index, channel in enumerate("rgb")
-    )
-    mixer = f"rr={gains[0]:.4f}:gg={gains[1]:.4f}:bb={gains[2]:.4f}"
-    return f"colorlevels={levels},colorchannelmixer={mixer},eq=saturation=1.06"
+    return low, high, gains
+
+
+def levels_filter(low, high, gains):
+    parts = []
+    for index, channel in enumerate("rgb"):
+        gain = gains[index]
+        top = high[index] if gain <= 1 else low[index] + (high[index] - low[index]) / gain
+        parts.append(f"{channel}imin={low[index]:.4f}:{channel}imax={top:.4f}:{channel}omax={min(gain, 1.0):.4f}")
+    saturation = f"clip((val-128)*{AUTO_SATURATION}+128\\,minval\\,maxval)"
+    return f"colorlevels={':'.join(parts)},format=yuv420p,lutyuv=u={saturation}:v={saturation}"
+
+
+def apply_correction(rgb, correction):
+    low, high, gains = correction
+    rgb = np.clip(np.clip((rgb - low) / (high - low), 0.0, 1.0) * gains, 0.0, 1.0)
+    return np.clip(saturate(rgb, AUTO_SATURATION), 0.0, 1.0)
 
 
 def luminance(rgb):
@@ -92,10 +104,12 @@ def grade(rgb, look):
     return s_curve(saturate(rgb, 0.95), 0.15)
 
 
-def write_lut(look, path):
+def write_lut(look, correction, path):
     axis = np.linspace(0.0, 1.0, LUT_SIZE)
     blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
     rgb = np.stack([red, green, blue], axis=-1).reshape(-1, 3)
+    if correction:
+        rgb = apply_correction(rgb, correction)
     graded = np.clip(grade(rgb, look), 0.0, 1.0)
     lines = [f"LUT_3D_SIZE {LUT_SIZE}"]
     lines.extend(f"{r:.6f} {g:.6f} {b:.6f}" for r, g, b in graded)
@@ -103,14 +117,14 @@ def write_lut(look, path):
 
 
 def build_color_filter(source, segments, work, auto, look):
-    steps = []
+    correction = None
     if auto:
         status("Подбираю цвет")
-        corrected = auto_color_filter(source, segments)
-        if corrected:
-            steps.append(corrected)
+        correction = measure_correction(source, segments)
     if look != "none":
         lut = work / f"{look}.cube"
-        write_lut(look, lut)
-        steps.append(f"lut3d=file={lut}:interp=tetrahedral")
-    return ",".join(steps) or None
+        write_lut(look, correction, lut)
+        return f"lut3d=file={lut}:interp=tetrahedral"
+    if correction:
+        return levels_filter(*correction)
+    return None

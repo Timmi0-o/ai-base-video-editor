@@ -188,6 +188,15 @@
   color: var(--text-muted);
 }
 
+.duration {
+  align-self: center;
+  flex: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  animation: rise 0.3s ease both;
+}
+
 .message {
   color: var(--text-secondary);
   font-size: 12px;

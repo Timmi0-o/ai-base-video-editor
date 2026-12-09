@@ -15,17 +15,10 @@ export interface ICutRequest {
   minSilenceSeconds: number
   language: 'ru' | 'en' | 'auto'
   enhancements: ICutEnhancements
+  previewSeconds: number | null
 }
 
-export type ICutStage =
-  | 'prepare'
-  | 'silence'
-  | 'speech'
-  | 'keywords'
-  | 'captions'
-  | 'color'
-  | 'montage'
-  | 'final'
+export type ICutStage = 'prepare' | 'silence' | 'speech' | 'keywords' | 'color' | 'montage' | 'final'
 
 export interface ICutProgress {
   message: string

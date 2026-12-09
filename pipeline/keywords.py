@@ -3,6 +3,7 @@
 import math
 import re
 
+from cache import digest, read_json, write_json
 from tools import progress, status
 
 MODEL = "mlx-community/Qwen3-4B-Instruct-2507-4bit"
@@ -32,6 +33,15 @@ def pick_indices(model, tokenizer, generate, chunk):
 
 
 def mark_keywords(words):
+    key = digest("keywords", MODEL, PROMPT, CHUNK_WORDS, SHARE, [word["text"] for word in words])
+    cached = read_json("keywords", key)
+    if cached is not None:
+        status("Ключевые слова уже найдены, беру из кэша")
+        for index in cached:
+            if 0 <= index < len(words):
+                words[index]["emphasis"] = True
+        return words
+
     try:
         from mlx_lm import generate, load
     except ImportError:
@@ -42,12 +52,16 @@ def mark_keywords(words):
         status("Загружаю модель для ключевых слов")
         model, tokenizer = load(MODEL)
         total = math.ceil(len(words) / CHUNK_WORDS)
+        picked = []
         for chunk_index, offset in enumerate(range(0, len(words), CHUNK_WORDS)):
             status(f"Ищу ключевые слова {chunk_index + 1} из {total}")
             progress(chunk_index / total)
             chunk = words[offset : offset + CHUNK_WORDS]
-            for index in pick_indices(model, tokenizer, generate, chunk):
-                chunk[index]["emphasis"] = True
+            picked.extend(offset + index for index in pick_indices(model, tokenizer, generate, chunk))
     except Exception as error:
         status(f"Ключевые слова не получились, собираю без них: {error}")
+        return words
+    for index in picked:
+        words[index]["emphasis"] = True
+    write_json("keywords", key, picked)
     return words

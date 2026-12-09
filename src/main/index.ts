@@ -6,7 +6,7 @@ import type { ICutEnhancements, ICutProgress, ICutRequest, ICutStage } from '../
 
 const languages = new Set(['ru', 'en', 'auto'])
 const looks = new Set(['none', 'film', 'warm', 'cool'])
-const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'captions', 'color', 'montage', 'final']
+const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'color', 'montage', 'final']
 
 let mainWindow: BrowserWindow | null = null
 let cutProcess: ChildProcess | null = null
@@ -83,12 +83,14 @@ function isEnhancements(value: unknown): value is ICutEnhancements {
 function isCutRequest(value: unknown): value is ICutRequest {
   if (!value || typeof value !== 'object') return false
   const language = field(value, 'language')
+  const previewSeconds = field(value, 'previewSeconds')
   return (
     typeof field(value, 'inputPath') === 'string' &&
     typeof field(value, 'outputPath') === 'string' &&
     typeof field(value, 'minSilenceSeconds') === 'number' &&
     typeof language === 'string' &&
     languages.has(language) &&
+    (previewSeconds === null || (typeof previewSeconds === 'number' && previewSeconds > 0)) &&
     isEnhancements(field(value, 'enhancements'))
   )
 }
@@ -129,7 +131,8 @@ function runCut(request: ICutRequest): Promise<void> {
         String(request.minSilenceSeconds),
         '--language',
         request.language,
-        ...enhancementArgs(request.enhancements)
+        ...enhancementArgs(request.enhancements),
+        ...(request.previewSeconds ? ['--preview-seconds', String(request.previewSeconds)] : [])
       ],
       { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
     )
@@ -165,8 +168,9 @@ function runCut(request: ICutRequest): Promise<void> {
         sendProgress({ ...progress })
       }
     })
+    let stderrTail = ''
     child.stderr?.on('data', (chunk: string) => {
-      errorText = chunk.trim() || errorText
+      stderrTail = (stderrTail + chunk).slice(-2000)
     })
 
     child.on('error', (error) => {
@@ -183,7 +187,8 @@ function runCut(request: ICutRequest): Promise<void> {
         reject(new Error('Остановлено'))
         return
       }
-      reject(new Error(errorText || 'Не удалось собрать ролик'))
+      const lastStderrLine = stderrTail.trim().split('\n').pop()
+      reject(new Error(errorText || lastStderrLine || 'Не удалось собрать ролик'))
     })
   })
 }

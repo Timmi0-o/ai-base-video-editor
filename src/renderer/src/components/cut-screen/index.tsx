@@ -14,6 +14,8 @@ const defaultEnhancements: ICutEnhancements = {
   musicPath: null
 }
 
+const PREVIEW_SECONDS = 60
+
 type IPhase = 'idle' | 'running' | 'done' | 'error'
 type ILanguage = 'ru' | 'en' | 'auto'
 
@@ -22,19 +24,23 @@ const emptyProgress: ICutProgress = { message: '', stage: null, fraction: null }
 function runStages(enhancements: ICutEnhancements): ICutStage[] {
   const stages: ICutStage[] = ['prepare', 'silence', 'speech']
   if (enhancements.keywords) stages.push('keywords')
-  stages.push('captions')
   if (enhancements.autoColor || enhancements.look !== 'none') stages.push('color')
   stages.push('montage', 'final')
   return stages
 }
 
-function suggestedOutput(inputPath: string): string {
-  const slash = Math.max(inputPath.lastIndexOf('/'), inputPath.lastIndexOf('\\'))
-  const directory = slash >= 0 ? inputPath.slice(0, slash) : ''
-  const fileName = slash >= 0 ? inputPath.slice(slash + 1) : inputPath
+function withSuffix(filePath: string, suffix: string, extension: string): string {
+  const slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))
+  const directory = slash >= 0 ? filePath.slice(0, slash) : ''
+  const fileName = slash >= 0 ? filePath.slice(slash + 1) : filePath
   const dot = fileName.lastIndexOf('.')
   const stem = dot > 0 ? fileName.slice(0, dot) : fileName
-  return `${directory}/${stem}-нарезка.mp4`
+  return `${directory}/${stem}${suffix}${extension}`
+}
+
+function errorMessage(caught: unknown): string {
+  if (!(caught instanceof Error)) return 'Не удалось собрать ролик'
+  return caught.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
 export function CutScreen() {
@@ -47,6 +53,7 @@ export function CutScreen() {
   const [progress, setProgress] = useState(emptyProgress)
   const [stages, setStages] = useState<ICutStage[]>([])
   const [startedAt, setStartedAt] = useState(0)
+  const [resultPath, setResultPath] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -59,7 +66,7 @@ export function CutScreen() {
     const nextPath = await window.cut.selectVideo()
     if (!nextPath) return
     setInputPath(nextPath)
-    setOutputPath(suggestedOutput(nextPath))
+    setOutputPath(withSuffix(nextPath, '-нарезка', '.mp4'))
     setPhase('idle')
     setProgress(emptyProgress)
     setError('')
@@ -77,26 +84,28 @@ export function CutScreen() {
     if (musicPath) setEnhancements((current) => ({ ...current, musicPath }))
   }
 
-  const start = async () => {
+  const start = async (previewSeconds: number | null) => {
     if (!window.cut || !inputPath || !outputPath) return
+    const target = previewSeconds ? withSuffix(outputPath, '-проба', '.mp4') : outputPath
     setPhase('running')
     setError('')
+    setResultPath(target)
     setProgress({ ...emptyProgress, message: 'Запускаю' })
     setStages(runStages(enhancements))
     setStartedAt(Date.now())
     try {
       await window.cut.start({
         inputPath,
-        outputPath,
+        outputPath: target,
         minSilenceSeconds,
         language,
-        enhancements
+        enhancements,
+        previewSeconds
       })
       setPhase('done')
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : 'Не удалось собрать ролик'
       setPhase('error')
-      setError(message)
+      setError(errorMessage(caught))
     }
   }
 
@@ -178,10 +187,19 @@ export function CutScreen() {
               {inputPath ? 'Другое видео' : 'Выбрать видео'}
             </button>
             <button
+              className={styles.secondary}
+              type="button"
+              disabled={!inputPath}
+              title="Собрать только первую минуту, чтобы проверить настройки"
+              onClick={() => void start(PREVIEW_SECONDS)}
+            >
+              Проба 1 мин
+            </button>
+            <button
               className={styles.primary}
               type="button"
               disabled={!inputPath}
-              onClick={() => void start()}
+              onClick={() => void start(null)}
             >
               Собрать
             </button>
@@ -193,8 +211,8 @@ export function CutScreen() {
             </button>
           ) : null}
           {phase === 'error' ? <p className={styles.error}>{error}</p> : null}
-          {phase === 'done' && outputPath ? (
-            <button className={styles.link} type="button" onClick={() => void window.cut.reveal(outputPath)}>
+          {phase === 'done' && resultPath ? (
+            <button className={styles.link} type="button" onClick={() => void window.cut.reveal(resultPath)}>
               Показать в Finder
             </button>
           ) : null}
