@@ -2,11 +2,31 @@
   min-height: 100vh;
   display: flex;
   justify-content: center;
-  padding: 48px 20px 32px;
+  padding: 40px 24px 32px;
+}
+
+.layout {
+  width: min(100%, 68rem);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.workspace {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px;
+}
+
+.workspace > :first-child {
+  flex: 1 1 22rem;
+  min-width: 18rem;
 }
 
 .column {
   width: min(100%, 32rem);
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -35,6 +55,32 @@
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   box-shadow: var(--card-shadow);
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: opacity 0.25s ease;
+}
+
+.settings[data-locked='true'] {
+  opacity: 0.34;
+  filter: grayscale(0.35);
+  pointer-events: none;
+  user-select: none;
+}
+
+.cancel {
+  align-self: flex-start;
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .fileName {

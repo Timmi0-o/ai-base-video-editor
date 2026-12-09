@@ -100,9 +100,12 @@ export function CutScreen() {
     }
   }
 
+  const running = phase === 'running'
+  const showProgress = phase !== 'idle' && stages.length > 0
+
   return (
     <main className={styles.screen}>
-      <div className={styles.column}>
+      <div className={styles.layout}>
         <header>
           <h1 className={styles.title}>Нарезка</h1>
           <p className={styles.lead}>
@@ -111,7 +114,14 @@ export function CutScreen() {
           </p>
         </header>
 
+        <div className={styles.workspace}>
+          {showProgress ? (
+            <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
+          ) : null}
+
+          <div className={styles.column}>
         <section className={styles.card}>
+          <div className={styles.settings} data-locked={running} inert={running ? true : undefined}>
           {inputPath ? (
             <div>
               <p className={styles.fileName}>{fileLabel(inputPath)}</p>
@@ -134,7 +144,6 @@ export function CutScreen() {
                 max={1.2}
                 step={0.1}
                 value={minSilenceSeconds}
-                disabled={phase === 'running'}
                 onChange={(event) => setMinSilenceSeconds(Number(event.target.value))}
               />
               <span className={styles.value}>{minSilenceSeconds.toFixed(1)} с</span>
@@ -146,7 +155,6 @@ export function CutScreen() {
             <select
               className={styles.select}
               value={language}
-              disabled={phase === 'running'}
               onChange={(event) => {
                 const next = event.target.value
                 if (next === 'ru' || next === 'en' || next === 'auto') setLanguage(next)
@@ -160,43 +168,29 @@ export function CutScreen() {
 
           <CutEnhancements
             value={enhancements}
-            disabled={phase === 'running'}
+            disabled={false}
             onChange={setEnhancements}
             onChooseMusic={() => void chooseMusic()}
           />
 
           <div className={styles.actions}>
-            <button
-              className={styles.secondary}
-              type="button"
-              disabled={phase === 'running'}
-              onClick={() => void chooseVideo()}
-            >
+            <button className={styles.secondary} type="button" onClick={() => void chooseVideo()}>
               {inputPath ? 'Другое видео' : 'Выбрать видео'}
             </button>
             <button
               className={styles.primary}
               type="button"
-              disabled={!inputPath || phase === 'running'}
+              disabled={!inputPath}
               onClick={() => void start()}
             >
-              {phase === 'running' ? 'Собираю' : 'Собрать'}
+              Собрать
             </button>
-            {phase === 'running' ? (
-              <button className={styles.secondary} type="button" onClick={() => void window.cut.cancel()}>
-                Остановить
-              </button>
-            ) : null}
           </div>
 
-          {inputPath && phase !== 'running' ? (
+          {inputPath ? (
             <button className={styles.link} type="button" onClick={() => void chooseOutput()}>
               Изменить папку сохранения
             </button>
-          ) : null}
-
-          {phase !== 'idle' && stages.length ? (
-            <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
           ) : null}
           {phase === 'error' ? <p className={styles.error}>{error}</p> : null}
           {phase === 'done' && outputPath ? (
@@ -204,7 +198,16 @@ export function CutScreen() {
               Показать в Finder
             </button>
           ) : null}
+          </div>
+
+          {running ? (
+            <button className={styles.cancel} type="button" onClick={() => void window.cut.cancel()}>
+              Остановить
+            </button>
+          ) : null}
         </section>
+          </div>
+        </div>
       </div>
     </main>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Captions,
   Check,
@@ -82,10 +82,6 @@ function StageIcon({ stage, state }: { stage: ICutStage; state: IStageState }) {
 
 export function CutProgress({ phase, stages, progress, startedAt }: ICutProgressProps) {
   const elapsed = useElapsed(startedAt, phase === 'running')
-  const rootRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [startedAt])
   const found = progress.stage ? stages.indexOf(progress.stage) : 0
   const currentIndex = found >= 0 ? found : 0
   const overall = phase === 'done' ? 1 : overallFraction(stages, currentIndex, progress.fraction)
@@ -93,7 +89,7 @@ export function CutProgress({ phase, stages, progress, startedAt }: ICutProgress
   const title = phase === 'done' ? 'Ролик готов' : phase === 'error' ? 'Сборка остановилась' : 'Собираю ролик'
 
   return (
-    <div ref={rootRef} className={styles.progress} data-phase={phase}>
+    <div className={styles.progress} data-phase={phase}>
       <div className={styles.header}>
         <span className={styles.title}>{title}</span>
         <span className={styles.numbers}>

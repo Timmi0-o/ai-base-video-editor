@@ -35,10 +35,10 @@ function stopCut(): void {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 760,
-    height: 900,
-    minWidth: 640,
-    minHeight: 560,
+    width: 1120,
+    height: 860,
+    minWidth: 960,
+    minHeight: 640,
     title: 'Нарезка',
     backgroundColor: '#edeef0',
     webPreferences: {
