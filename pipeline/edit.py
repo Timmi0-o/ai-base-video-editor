@@ -15,11 +15,8 @@ PAD_PRE = 0.04
 PAD_POST = 0.06
 AUDIO_EDGE = 0.012
 CHUNK_SIZE = 12
-FONTS_DIR = Path(__file__).resolve().parent / "fonts"
-CAPTION_FONT_FILE = FONTS_DIR / "Montserrat-ExtraBold.ttf"
-CAPTION_FONT_NAME = "Montserrat ExtraBold"
-# libass draws Montserrat smaller than Pillow at the same nominal size; measured on a 1080p frame.
-CAPTION_WIDTH_SCALE = 0.6368
+CAPTION_FPS_MAX = 30
+CAPTIONS_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "render-captions.mjs"
 
 
 def status(message):
@@ -247,200 +244,59 @@ def map_words(words, segments):
     return mapped
 
 
-def ass_time(seconds):
-    seconds = max(0.0, seconds)
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = seconds % 60
-    return f"{hours}:{minutes:02d}:{secs:05.2f}"
+def node_binary():
+    found = shutil.which("node")
+    if found:
+        return found
+    for candidate in ("/opt/homebrew/bin/node", "/usr/local/bin/node"):
+        if Path(candidate).exists():
+            return candidate
+    fail("Не найден Node.js. Он нужен, чтобы нарисовать субтитры.")
 
 
-def escape_ass(text):
-    return text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}").replace("\n", " ")
+def fps_value(rate):
+    num, den = rate.split("/")
+    return float(num) / float(den)
 
 
-def group_lines(words, font, max_width):
-    lines = []
-    current = []
-    for word in words:
-        gap = 0.0 if not current else word["start"] - current[-1]["end"]
-        span = 0.0 if not current else word["end"] - current[0]["start"]
-        candidate = " ".join(item["text"] for item in [*current, word])
-        too_wide = text_width(font, candidate) > max_width
-        if current and (gap > 0.55 or too_wide or span > 4.4):
-            lines.append(current)
-            current = []
-        current.append(word)
-    if current:
-        lines.append(current)
-    return lines
-
-
-def caption_font(size):
-    try:
-        from PIL import ImageFont
-    except ImportError:
-        fail("Не установлен Pillow. Он нужен, чтобы собрать субтитры.")
-    if not CAPTION_FONT_FILE.exists():
-        fail("Не найден шрифт Montserrat в папке pipeline/fonts. Он нужен для субтитров.")
-    return ImageFont.truetype(str(CAPTION_FONT_FILE), size)
-
-
-def text_width(font, text):
-    return font.getlength(text) * CAPTION_WIDTH_SCALE
-
-
-def stadium_path(width, height):
-    radius = min(height / 2, width / 2)
-    curve = radius * 0.5522847498
-    return (
-        f"m {radius:.2f} 0 l {width - radius:.2f} 0 "
-        f"b {width - radius + curve:.2f} 0 {width:.2f} {radius - curve:.2f} {width:.2f} {radius:.2f} "
-        f"b {width:.2f} {radius + curve:.2f} {width - radius + curve:.2f} {height:.2f} {width - radius:.2f} {height:.2f} "
-        f"l {radius:.2f} {height:.2f} "
-        f"b {radius - curve:.2f} {height:.2f} 0 {radius + curve:.2f} 0 {radius:.2f} "
-        f"b 0 {radius - curve:.2f} {radius - curve:.2f} 0 {radius:.2f} 0"
+def render_captions(words, work, info, duration):
+    props = work / "captions.json"
+    overlay = work / "captions.mov"
+    props.write_text(
+        json.dumps(
+            {
+                "words": words,
+                "videoWidth": info["width"],
+                "videoHeight": info["height"],
+                "fps": min(fps_value(info["fps"]), CAPTION_FPS_MAX),
+                "durationInSeconds": duration,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
     )
-
-
-def hold_end(line, index):
-    word = line[index]
-    end = line[index + 1]["start"] if index + 1 < len(line) else word["end"]
-    if end < word["end"]:
-        end = word["end"]
-    if end - word["start"] < 0.05:
-        end = word["start"] + 0.05
-    return end
-
-
-def clip_rect(center, thumb_width, thumb_height, center_y, scale=1):
-    half_width = thumb_width * scale / 2
-    half_height = thumb_height * scale / 2
-    return (
-        round(center - half_width),
-        round(center_y - half_height),
-        round(center + half_width),
-        round(center_y + half_height),
-    )
-
-
-def layout_caption_line(words, font, play_x, play_y):
-    font_size = font.size
-    ascent, descent = font.getmetrics()
-    em = (ascent + descent) * CAPTION_WIDTH_SCALE
-    pad_x = font_size * 0.42
-    pad_y = font_size * 0.20
-    inset = max(5.0, font_size * 0.10)
-    track_height = em + pad_y * 2
-    thumb_height = max(8.0, track_height - inset * 2)
-    em_bottom = play_y - play_y * 78 / 1080
-    center_y = em_bottom - em / 2
-    space = text_width(font, " ")
-    widths = [max(text_width(font, word["text"]), 1) for word in words]
-    total = sum(widths) + space * (len(words) - 1)
-    cursor = (play_x - total) / 2
-    thumbs = []
-    for width in widths:
-        thumbs.append((cursor + width / 2, max(width + pad_x * 2, thumb_height)))
-        cursor += width + space
-    track_left = min(center - thumb_width / 2 for center, thumb_width in thumbs) - inset
-    track_right = max(center + thumb_width / 2 for center, thumb_width in thumbs) + inset
-    return {
-        "text": " ".join(escape_ass(word["text"]) for word in words),
-        "em_bottom": em_bottom,
-        "center_y": center_y,
-        "track_height": track_height,
-        "thumb_height": thumb_height,
-        "thumbs": thumbs,
-        "track_cx": (track_left + track_right) / 2,
-        "track_width": track_right - track_left,
-    }
-
-
-def write_ass(words, path, width, height):
-    font_size = max(40, round(min(width, height) * 70 / 1080))
-    font = caption_font(font_size)
-    header = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: {width}
-PlayResY: {height}
-WrapStyle: 2
-ScaledBorderAndShadow: yes
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,{CAPTION_FONT_NAME},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,0,0,0,1
-Style: Active,{CAPTION_FONT_NAME},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,0,0,0,1
-Style: Pill,{CAPTION_FONT_NAME},100,&H00E5464F,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
-Style: Track,{CAPTION_FONT_NAME},100,&H3C141414,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    spoken = [word for word in words if str(word.get("text", "")).strip()]
-    events = []
-    for line in group_lines(spoken, font, min(width * 0.82, font_size * 18)):
-        layout = layout_caption_line(line, font, width, height)
-        line_start = line[0]["start"]
-        line_end = hold_end(line, len(line) - 1)
-        text = layout["text"]
-        center_y = layout["center_y"]
-        events.append(
-            "Dialogue: 0,{start},{end},Track,,0,0,0,,"
-            "{{\\an5\\pos({cx:.1f},{cy:.1f})\\p1}}{path}{{\\p0}}".format(
-                start=ass_time(line_start),
-                end=ass_time(line_end),
-                cx=layout["track_cx"],
-                cy=center_y,
-                path=stadium_path(layout["track_width"], layout["track_height"]),
-            )
+    log_path = work / "captions.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.Popen(
+            [node_binary(), str(CAPTIONS_SCRIPT), "--props", str(props), "--out", str(overlay)],
+            cwd=str(CAPTIONS_SCRIPT.parent.parent),
+            stdout=subprocess.PIPE,
+            stderr=log,
+            text=True,
         )
-        events.append(
-            f"Dialogue: 1,{ass_time(line_start)},{ass_time(line_end)},Caption,,0,0,0,,"
-            f"{{\\q2\\an2\\pos({width / 2:.1f},{layout['em_bottom']:.1f})}}{text}"
-        )
-        for index, word in enumerate(line):
-            start = word["start"]
-            end = hold_end(line, index)
-            duration = end - start
-            slide = min(0.16, max(0.05, duration * 0.45))
-            if slide > duration * 0.8:
-                slide = max(0.03, duration * 0.8)
-            slide_ms = max(1, int(round(slide * 1000)))
-            center, thumb_width = layout["thumbs"][index]
-            thumb_height = layout["thumb_height"]
-            shape = stadium_path(thumb_width, thumb_height)
-            if index == 0:
-                box = clip_rect(center, thumb_width, thumb_height, center_y, 0.88)
-                full = clip_rect(center, thumb_width, thumb_height, center_y)
-                events.append(
-                    f"Dialogue: 2,{ass_time(start)},{ass_time(end)},Pill,,0,0,0,,"
-                    f"{{\\an5\\pos({center:.1f},{center_y:.1f})\\fscx88\\fscy88\\alpha&HFF&"
-                    f"\\t(0,{slide_ms},\\fscx100\\fscy100\\alpha&H00&)\\p1}}{shape}{{\\p0}}"
-                )
-                events.append(
-                    f"Dialogue: 3,{ass_time(start)},{ass_time(end)},Active,,0,0,0,,"
-                    f"{{\\q2\\an2\\pos({width / 2:.1f},{layout['em_bottom']:.1f})"
-                    f"\\alpha&HFF&\\clip({box[0]},{box[1]},{box[2]},{box[3]})"
-                    f"\\t(0,{slide_ms},\\alpha&H00&\\clip({full[0]},{full[1]},{full[2]},{full[3]}))}}{text}"
-                )
-                continue
-            previous_center, previous_width = layout["thumbs"][index - 1]
-            start_scale = max(1, round(100 * previous_width / thumb_width))
-            origin = clip_rect(previous_center, previous_width, thumb_height, center_y)
-            destination = clip_rect(center, thumb_width, thumb_height, center_y)
-            events.append(
-                f"Dialogue: 2,{ass_time(start)},{ass_time(end)},Pill,,0,0,0,,"
-                f"{{\\an5\\move({previous_center:.1f},{center_y:.1f},{center:.1f},{center_y:.1f},0,{slide_ms})"
-                f"\\fscx{start_scale}\\t(0,{slide_ms},\\fscx100)\\p1}}{shape}{{\\p0}}"
-            )
-            events.append(
-                f"Dialogue: 3,{ass_time(start)},{ass_time(end)},Active,,0,0,0,,"
-                f"{{\\q2\\an2\\pos({width / 2:.1f},{layout['em_bottom']:.1f})"
-                f"\\clip({origin[0]},{origin[1]},{origin[2]},{origin[3]})"
-                f"\\t(0,{slide_ms},\\clip({destination[0]},{destination[1]},{destination[2]},{destination[3]}))}}{text}"
-            )
-    path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
+        assert proc.stdout is not None
+        message = ""
+        for line in proc.stdout:
+            kind, _, text = line.rstrip("\n").partition("\t")
+            if kind == "STATUS":
+                status(text)
+            elif kind == "ERROR":
+                message = text
+        code = proc.wait()
+    if code != 0:
+        errors = log_path.read_text(encoding="utf-8").strip().splitlines()
+        raise RuntimeError(message or (errors[-1] if errors else "Не получилось нарисовать субтитры"))
+    return overlay
 
 
 def piece_graph(segments, fps):
@@ -526,7 +382,7 @@ def render_chunks(source, segments, work, fps):
     return paths
 
 
-def join_chunks(paths, ass_path, output, fps):
+def join_chunks(paths, overlay, output, fps):
     parts = []
     inputs = []
     for index, path in enumerate(paths):
@@ -538,8 +394,10 @@ def join_chunks(paths, ass_path, output, fps):
         )
     joined = "".join(f"[v{index}][a{index}]" for index in range(len(paths)))
     parts.append(f"{joined}concat=n={len(paths)}:v=1:a=1[vc][aout]")
-    fonts = f":fontsdir={FONTS_DIR}" if FONTS_DIR.is_dir() else ""
-    parts.append(f"[vc]subtitles={ass_path}{fonts}[vout]")
+    overlay_index = len(paths)
+    inputs.extend(["-i", str(overlay)])
+    parts.append(f"[{overlay_index}:v]setpts=PTS-STARTPTS[ov]")
+    parts.append(f"[vc][ov]overlay=0:H-h:eof_action=pass:format=auto,format=yuv420p[vout]")
     status("Вшиваю субтитры")
     run(
         [
@@ -611,10 +469,10 @@ def main():
         if not words:
             fail("Речь не распозналась, субтитры не из чего собрать")
 
-        ass_path = work / "captions.ass"
-        write_ass(words, ass_path, info["width"], info["height"])
+        duration = sum(end - start for start, end in segments)
+        overlay = render_captions(words, work, info, duration)
         chunks = render_chunks(source, segments, work, info["fps"])
-        join_chunks(chunks, ass_path, output, info["fps"])
+        join_chunks(chunks, overlay, output, info["fps"])
         status("Готово")
     except RuntimeError as error:
         fail(str(error))

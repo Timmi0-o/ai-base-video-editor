@@ -20,7 +20,12 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",
+    "@remotion/bundler": "4.0.549",
+    "@remotion/fonts": "4.0.549",
+    "@remotion/layout-utils": "4.0.549",
+    "@remotion/renderer": "4.0.549",
     "react": "^19.2.1",
-    "react-dom": "^19.2.1"
+    "react-dom": "^19.2.1",
+    "remotion": "4.0.549"
   }
 }
