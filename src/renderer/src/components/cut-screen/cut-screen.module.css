@@ -1,9 +1,49 @@
 .editor {
+  position: relative;
   display: grid;
   grid-template-rows: var(--topbar-height) minmax(0, 1fr);
   grid-template-columns: 300px minmax(0, 1fr) 352px;
   height: 100vh;
   background: var(--app-bg);
+}
+
+.editor[data-dragging='true'] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.paneHandle {
+  position: absolute;
+  z-index: 6;
+  top: var(--topbar-height);
+  bottom: 0;
+  width: 12px;
+  touch-action: none;
+  cursor: col-resize;
+}
+
+.paneHandle[data-side='left'] {
+  transform: translateX(-50%);
+}
+
+.paneHandle[data-side='right'] {
+  transform: translateX(50%);
+}
+
+.paneHandle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+}
+
+.paneHandle:hover::after,
+.paneHandle[data-active='true']::after {
+  background: var(--app-accent);
 }
 
 .topbar {
@@ -55,12 +95,6 @@
   color: var(--app-danger);
   font-size: 12px;
   line-height: 1.4;
-}
-
-@media (max-width: 1280px) {
-  .editor {
-    grid-template-columns: 260px minmax(0, 1fr) 320px;
-  }
 }
 
 @keyframes rise {

@@ -1,6 +1,6 @@
 import { Button, Drawer } from '@timmi0-o/frontend-core/ui-kit'
 import { Layers } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import captionFont from '../../../../../pipeline/fonts/Montserrat-ExtraBold.ttf'
 import type {
   IClipSuggestion,
@@ -80,6 +80,29 @@ function videoMeta(info: IVideoInfo | null): string {
   return parts.join(' · ')
 }
 
+const PANE_KEY = 'cutter:panes:v1'
+const PANE_MIN = 220
+const PANE_MAX_RATIO = 0.35
+const PANE_DEFAULT = { left: 300, right: 352 }
+
+function readPanes(): { left: number; right: number } {
+  const raw = localStorage.getItem(PANE_KEY)
+  if (!raw) return PANE_DEFAULT
+  const [leftText, rightText] = raw.split(',')
+  const left = Number(leftText)
+  const right = Number(rightText)
+  return {
+    left: Number.isFinite(left) ? left : PANE_DEFAULT.left,
+    right: Number.isFinite(right) ? right : PANE_DEFAULT.right
+  }
+}
+
+function clampPane(px: number, total: number): number {
+  const max = Math.floor(total * PANE_MAX_RATIO)
+  const min = Math.min(PANE_MIN, max)
+  return Math.min(max, Math.max(min, Math.round(px)))
+}
+
 export function CutScreen() {
   const [inputPath, setInputPath] = useState<string | null>(null)
   const [outputPath, setOutputPath] = useState<string | null>(null)
@@ -115,6 +138,10 @@ export function CutScreen() {
   const [coverPath, setCoverPath] = useState<string | null>(null)
   const [coverLoading, setCoverLoading] = useState(false)
   const [coverError, setCoverError] = useState('')
+  const [panes, setPanes] = useState(readPanes)
+  const [dragSide, setDragSide] = useState<'left' | 'right' | null>(null)
+  const editorRef = useRef<HTMLElement>(null)
+  const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null)
   const cancelQueueRef = useRef(false)
   const undoStack = useRef<ITranscriptWord[][]>([])
   const transcriptRef = useRef<ITranscriptWord[] | null>(null)
@@ -124,6 +151,46 @@ export function CutScreen() {
     if (!window.cut) return
     window.cut.onProgress(setProgress)
   }, [])
+
+  useEffect(() => {
+    const fit = () => {
+      const total = editorRef.current?.clientWidth ?? window.innerWidth
+      setPanes((current) => ({ left: clampPane(current.left, total), right: clampPane(current.right, total) }))
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [])
+
+  useEffect(() => {
+    localStorage.setItem(PANE_KEY, `${panes.left},${panes.right}`)
+  }, [panes])
+
+  const startPaneDrag = (side: 'left' | 'right', event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    dragRef.current = {
+      side,
+      startX: event.clientX,
+      startWidth: side === 'left' ? panes.left : panes.right
+    }
+    setDragSide(side)
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const movePaneDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag) return
+    const total = editorRef.current?.clientWidth ?? window.innerWidth
+    const delta = event.clientX - drag.startX
+    const next = drag.side === 'left' ? drag.startWidth + delta : drag.startWidth - delta
+    const width = clampPane(next, total)
+    setPanes((current) => (drag.side === 'left' ? { ...current, left: width } : { ...current, right: width }))
+  }
+
+  const endPaneDrag = () => {
+    dragRef.current = null
+    setDragSide(null)
+  }
 
   useEffect(() => {
     const face = new FontFace('Montserrat', `url(${captionFont})`, { weight: '800' })
@@ -590,7 +657,12 @@ export function CutScreen() {
   ) : null
 
   return (
-    <main className={styles.editor}>
+    <main
+      ref={editorRef}
+      className={styles.editor}
+      data-dragging={dragSide !== null}
+      style={{ gridTemplateColumns: `${panes.left}px minmax(0, 1fr) ${panes.right}px` }}
+    >
       {dropping ? <div className={styles.dropCover}>Отпустите видео, чтобы открыть</div> : null}
       <div className={styles.topbar}>
         <EditorTopbar
@@ -629,6 +701,19 @@ export function CutScreen() {
         />
       </div>
 
+      <div
+        className={styles.paneHandle}
+        data-side="left"
+        data-active={dragSide === 'left'}
+        style={{ left: panes.left }}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Ширина текста"
+        onPointerDown={(event) => startPaneDrag('left', event)}
+        onPointerMove={movePaneDrag}
+        onPointerUp={endPaneDrag}
+        onPointerCancel={endPaneDrag}
+      />
       <TranscriptEditor
         words={transcriptWords}
         loading={transcribing}
@@ -662,6 +747,19 @@ export function CutScreen() {
         onSeek={seekVideo}
       />
 
+      <div
+        className={styles.paneHandle}
+        data-side="right"
+        data-active={dragSide === 'right'}
+        style={{ right: panes.right }}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Ширина настроек"
+        onPointerDown={(event) => startPaneDrag('right', event)}
+        onPointerMove={movePaneDrag}
+        onPointerUp={endPaneDrag}
+        onPointerCancel={endPaneDrag}
+      />
       <EditorInspector
         settings={settings}
         locked={running}
