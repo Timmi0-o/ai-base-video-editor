@@ -1,9 +1,21 @@
-import type { ICutProgress, ICutRequest } from '../../shared/i-cut'
+import type {
+  ICutProgress,
+  ICutRequest,
+  ISilenceAnalysis,
+  ITranscriptWord,
+  IVideoInfo,
+  IVideoInsights
+} from '../../shared/i-cut'
 
 export interface ICutApi {
   selectVideo: () => Promise<string | null>
+  selectVideos: () => Promise<string[]>
   selectMusic: () => Promise<string | null>
   selectOutput: (suggestedPath: string) => Promise<string | null>
+  videoInfo: (inputPath: string) => Promise<IVideoInfo>
+  analyzeSilence: (inputPath: string) => Promise<ISilenceAnalysis>
+  transcribe: (inputPath: string, language: 'ru' | 'en' | 'auto') => Promise<ITranscriptWord[]>
+  insights: (inputPath: string, language: 'ru' | 'en' | 'auto') => Promise<IVideoInsights>
   start: (request: ICutRequest) => Promise<void>
   cancel: () => Promise<void>
   reveal: (filePath: string) => Promise<void>

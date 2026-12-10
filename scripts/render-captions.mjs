@@ -11,7 +11,8 @@ const browserCount = 2
 const { values } = parseArgs({
   options: {
     props: { type: 'string' },
-    plan: { type: 'string' }
+    plan: { type: 'string' },
+    composition: { type: 'string', default: 'captions' }
   }
 })
 
@@ -80,7 +81,7 @@ const browsers = []
 for (let index = 0; index < lanes.length; index += 1) browsers.push(await openBrowser('chrome'))
 const composition = await selectComposition({
   serveUrl,
-  id: 'captions',
+  id: values.composition || 'captions',
   inputProps,
   puppeteerInstance: browsers[0]
 })

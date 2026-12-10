@@ -1,9 +1,21 @@
 import { spawn, type ChildProcess } from 'child_process'
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
-import { createReadStream, existsSync, statSync } from 'fs'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
+import { createReadStream, existsSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import os from 'os'
 import path from 'path'
 import { Readable } from 'stream'
-import type { ICutEnhancements, ICutProgress, ICutRequest, ICutStage } from '../shared/i-cut'
+import type {
+  IClipSuggestion,
+  ICutEnhancements,
+  ICutProgress,
+  ICutRequest,
+  ICutStage,
+  ISilenceAnalysis,
+  ITranscriptWord,
+  IVideoInfo,
+  IVideoInsights,
+  IYouTubeChapter
+} from '../shared/i-cut'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -14,13 +26,144 @@ protocol.registerSchemesAsPrivileged([
 
 const languages = new Set(['ru', 'en', 'auto'])
 const looks = new Set(['none', 'clean', 'film', 'sunset', 'warm', 'cool', 'fade', 'vivid'])
+const captionStyles = new Set(['pill', 'outline', 'shadow'])
+const aspects = new Set(['original', '9:16'])
+const hexColorPattern = /^#[0-9a-fA-F]{6}$/
 const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'color', 'montage', 'final']
 
 let mainWindow: BrowserWindow | null = null
 let cutProcess: ChildProcess | null = null
 
+function pipelineScript(name: string): string {
+  return path.join(path.resolve(import.meta.dirname, '../..'), 'pipeline', name)
+}
+
 function pipelinePath(): string {
-  return path.join(path.resolve(import.meta.dirname, '../..'), 'pipeline', 'edit.py')
+  return pipelineScript('edit.py')
+}
+
+function runPythonJson<T>(scriptName: string, args: string[], parse: (raw: unknown) => T | null): Promise<T> {
+  const script = pipelineScript(scriptName)
+  if (!existsSync(script)) return Promise.reject(new Error(`Не найден скрипт ${scriptName}`))
+  return new Promise((resolve, reject) => {
+    const child = spawn('python3', [script, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk
+    })
+    child.stderr?.on('data', (chunk: string) => {
+      stderr += chunk
+    })
+    child.on('error', (error) => reject(error))
+    child.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(stderr.trim().split('\n').pop() || 'Ошибка анализа'))
+        return
+      }
+      try {
+        const parsed = parse(JSON.parse(stdout))
+        if (!parsed) {
+          reject(new Error('Неверный ответ анализа'))
+          return
+        }
+        resolve(parsed)
+      } catch {
+        reject(new Error('Не удалось прочитать ответ анализа'))
+      }
+    })
+  })
+}
+
+function parseVideoInsights(raw: unknown): IVideoInsights | null {
+  if (!raw || typeof raw !== 'object') return null
+  const description = field(raw, 'description')
+  const rawChapters = field(raw, 'chapters')
+  const rawClips = field(raw, 'clips')
+  if (typeof description !== 'string' || !Array.isArray(rawChapters) || !Array.isArray(rawClips)) return null
+  const chapters: IYouTubeChapter[] = []
+  for (const item of rawChapters) {
+    if (!item || typeof item !== 'object') continue
+    const time = field(item, 'time')
+    const title = field(item, 'title')
+    if (typeof time === 'number' && typeof title === 'string') chapters.push({ time, title })
+  }
+  const clips: IClipSuggestion[] = []
+  for (const item of rawClips) {
+    if (!item || typeof item !== 'object') continue
+    const title = field(item, 'title')
+    const reason = field(item, 'reason')
+    const start = field(item, 'start')
+    const end = field(item, 'end')
+    if (typeof title === 'string' && typeof reason === 'string' && typeof start === 'number' && typeof end === 'number') {
+      clips.push({ title, reason, start, end })
+    }
+  }
+  return { description, chapters, clips }
+}
+
+function parseTranscriptWords(raw: unknown): ITranscriptWord[] | null {
+  if (!raw || typeof raw !== 'object') return null
+  const words = field(raw, 'words')
+  if (!Array.isArray(words)) return null
+  const parsed: ITranscriptWord[] = []
+  for (const item of words) {
+    if (!item || typeof item !== 'object') continue
+    const id = field(item, 'id')
+    const text = field(item, 'text')
+    const start = field(item, 'start')
+    const end = field(item, 'end')
+    const filler = field(item, 'filler')
+    if (typeof id === 'number' && typeof text === 'string' && typeof start === 'number' && typeof end === 'number') {
+      parsed.push({ id, text, start, end, filler: Boolean(filler), deleted: false })
+    }
+  }
+  return parsed
+}
+
+function isTranscriptWordList(value: unknown): value is ITranscriptWord[] {
+  if (!Array.isArray(value)) return false
+  return value.every(
+    (item) =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof field(item, 'id') === 'number' &&
+      typeof field(item, 'text') === 'string' &&
+      typeof field(item, 'start') === 'number' &&
+      typeof field(item, 'end') === 'number'
+  )
+}
+
+function parseVideoInfo(raw: unknown): IVideoInfo | null {
+  if (!raw || typeof raw !== 'object') return null
+  const duration = field(raw, 'duration')
+  const width = field(raw, 'width')
+  const height = field(raw, 'height')
+  const thumbnail = field(raw, 'thumbnail')
+  if (typeof duration !== 'number') return null
+  return {
+    exists: true,
+    duration,
+    width: typeof width === 'number' && width > 0 ? width : null,
+    height: typeof height === 'number' && height > 0 ? height : null,
+    thumbnailPath: typeof thumbnail === 'string' ? thumbnail : null
+  }
+}
+
+function parseSilenceAnalysis(raw: unknown): ISilenceAnalysis | null {
+  if (!raw || typeof raw !== 'object') return null
+  const duration = field(raw, 'duration')
+  const silences = field(raw, 'silences')
+  if (typeof duration !== 'number' || !Array.isArray(silences)) return null
+  const parsed: [number, number][] = []
+  for (const item of silences) {
+    if (Array.isArray(item) && typeof item[0] === 'number' && typeof item[1] === 'number') {
+      parsed.push([item[0], item[1]])
+    }
+  }
+  return { duration, silences: parsed }
 }
 
 function sendProgress(progress: ICutProgress): void {
@@ -43,12 +186,14 @@ function stopCut(): void {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1120,
-    height: 860,
-    minWidth: 960,
-    minHeight: 640,
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 680,
     title: 'Нарезка',
-    backgroundColor: '#edeef0',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 18 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#f2f2f3',
     webPreferences: {
       preload: path.join(import.meta.dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -77,6 +222,7 @@ function isEnhancements(value: unknown): value is ICutEnhancements {
   if (!value || typeof value !== 'object') return false
   const look = field(value, 'look')
   const musicPath = field(value, 'musicPath')
+  const musicVolume = field(value, 'musicVolume')
   const shotZoomMinSeconds = field(value, 'shotZoomMinSeconds')
   return (
     typeof field(value, 'cleanAudio') === 'boolean' &&
@@ -87,9 +233,14 @@ function isEnhancements(value: unknown): value is ICutEnhancements {
     shotZoomMinSeconds >= 1 &&
     shotZoomMinSeconds <= 8 &&
     typeof field(value, 'keywords') === 'boolean' &&
+    typeof field(value, 'cutFillers') === 'boolean' &&
     typeof look === 'string' &&
     looks.has(look) &&
-    (musicPath === null || typeof musicPath === 'string')
+    (musicPath === null || typeof musicPath === 'string') &&
+    typeof musicVolume === 'number' &&
+    musicVolume >= 0.02 &&
+    musicVolume <= 0.6 &&
+    typeof field(value, 'audioFade') === 'boolean'
   )
 }
 
@@ -97,7 +248,17 @@ function isCutRequest(value: unknown): value is ICutRequest {
   if (!value || typeof value !== 'object') return false
   const language = field(value, 'language')
   const previewSeconds = field(value, 'previewSeconds')
+  const clipStart = field(value, 'clipStart')
+  const clipEnd = field(value, 'clipEnd')
   const captionScale = field(value, 'captionScale')
+  const captionStyle = field(value, 'captionStyle')
+  const captionPosition = field(value, 'captionPosition')
+  const captionAccentColor = field(value, 'captionAccentColor')
+  const captionKeywordColor = field(value, 'captionKeywordColor')
+  const aspect = field(value, 'aspect')
+  const cropX = field(value, 'cropX')
+  const introTitle = field(value, 'introTitle')
+  const introSubtitle = field(value, 'introSubtitle')
   return (
     typeof field(value, 'inputPath') === 'string' &&
     typeof field(value, 'outputPath') === 'string' &&
@@ -107,9 +268,32 @@ function isCutRequest(value: unknown): value is ICutRequest {
     typeof captionScale === 'number' &&
     captionScale >= 0.6 &&
     captionScale <= 1.8 &&
+    typeof captionStyle === 'string' &&
+    captionStyles.has(captionStyle) &&
+    typeof captionPosition === 'number' &&
+    captionPosition >= 0.04 &&
+    captionPosition <= 0.55 &&
+    typeof captionAccentColor === 'string' &&
+    hexColorPattern.test(captionAccentColor) &&
+    typeof captionKeywordColor === 'string' &&
+    hexColorPattern.test(captionKeywordColor) &&
+    typeof aspect === 'string' &&
+    aspects.has(aspect) &&
+    typeof cropX === 'number' &&
+    cropX >= -1 &&
+    cropX <= 1 &&
+    typeof introTitle === 'string' &&
+    introTitle.length <= 80 &&
+    typeof introSubtitle === 'string' &&
+    introSubtitle.length <= 120 &&
     typeof language === 'string' &&
     languages.has(language) &&
     (previewSeconds === null || (typeof previewSeconds === 'number' && previewSeconds > 0)) &&
+    (clipStart === undefined || clipStart === null || (typeof clipStart === 'number' && clipStart >= 0)) &&
+    (clipEnd === undefined || clipEnd === null || (typeof clipEnd === 'number' && clipEnd > 0)) &&
+    (field(value, 'transcriptWords') === undefined ||
+      field(value, 'transcriptWords') === null ||
+      isTranscriptWordList(field(value, 'transcriptWords'))) &&
     isEnhancements(field(value, 'enhancements'))
   )
 }
@@ -117,11 +301,15 @@ function isCutRequest(value: unknown): value is ICutRequest {
 function enhancementArgs(enhancements: ICutEnhancements): string[] {
   const args = ['--look', enhancements.look]
   if (enhancements.cleanAudio) args.push('--clean-audio')
+  if (enhancements.audioFade) args.push('--audio-fade')
   if (enhancements.autoColor) args.push('--auto-color')
   if (enhancements.zoomCuts && !enhancements.shotZoom) args.push('--zoom-cuts')
   if (enhancements.shotZoom) args.push('--shot-zoom', '--shot-zoom-min', String(enhancements.shotZoomMinSeconds))
   if (enhancements.keywords) args.push('--keywords')
-  if (enhancements.musicPath) args.push('--music', enhancements.musicPath)
+  if (enhancements.cutFillers) args.push('--cut-fillers')
+  if (enhancements.musicPath) {
+    args.push('--music', enhancements.musicPath, '--music-volume', String(enhancements.musicVolume))
+  }
   return args
 }
 
@@ -139,6 +327,20 @@ function runCut(request: ICutRequest): Promise<void> {
   }
 
   return new Promise((resolve, reject) => {
+    let transcriptFile: string | null = null
+    if (request.transcriptWords && request.transcriptWords.length > 0) {
+      transcriptFile = path.join(os.tmpdir(), `cutter-transcript-${Date.now()}-${Math.random().toString(16).slice(2)}.json`)
+      writeFileSync(transcriptFile, JSON.stringify({ words: request.transcriptWords }), 'utf8')
+    }
+    const cleanupTranscript = () => {
+      if (!transcriptFile) return
+      try {
+        unlinkSync(transcriptFile)
+      } catch {
+        // ignore
+      }
+      transcriptFile = null
+    }
     const child = spawn(
       'python3',
       [
@@ -149,10 +351,33 @@ function runCut(request: ICutRequest): Promise<void> {
         request.outputPath,
         '--language',
         request.language,
+        '--aspect',
+        request.aspect,
+        '--crop-x',
+        String(request.cropX),
+        ...(request.introTitle.trim()
+          ? ['--intro-title', request.introTitle.trim(), '--intro-subtitle', request.introSubtitle.trim()]
+          : []),
         ...(request.cutSilence ? ['--min-silence', String(request.minSilenceSeconds)] : []),
-        ...(request.captions ? ['--caption-scale', String(request.captionScale)] : ['--no-captions']),
+        ...(request.captions
+          ? [
+              '--caption-scale',
+              String(request.captionScale),
+              '--caption-style',
+              request.captionStyle,
+              '--caption-position',
+              String(request.captionPosition),
+              '--caption-accent',
+              request.captionAccentColor,
+              '--caption-keyword',
+              request.captionKeywordColor
+            ]
+          : ['--no-captions']),
+        ...(transcriptFile ? ['--transcript-file', transcriptFile] : []),
         ...enhancementArgs(request.enhancements),
-        ...(request.previewSeconds ? ['--preview-seconds', String(request.previewSeconds)] : [])
+        ...(request.previewSeconds ? ['--preview-seconds', String(request.previewSeconds)] : []),
+        ...(typeof request.clipStart === 'number' ? ['--clip-start', String(request.clipStart)] : []),
+        ...(typeof request.clipEnd === 'number' ? ['--clip-end', String(request.clipEnd)] : [])
       ],
       { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
     )
@@ -195,10 +420,12 @@ function runCut(request: ICutRequest): Promise<void> {
 
     child.on('error', (error) => {
       cutProcess = null
+      cleanupTranscript()
       reject(error)
     })
     child.on('close', (code) => {
       cutProcess = null
+      cleanupTranscript()
       if (code === 0) {
         resolve()
         return
@@ -219,7 +446,8 @@ function mediaType(filePath: string): string {
     '.m4v': 'video/mp4',
     '.mov': 'video/quicktime',
     '.mkv': 'video/x-matroska',
-    '.webm': 'video/webm'
+    '.webm': 'video/webm',
+    '.jpg': 'image/jpeg'
   }
   return types[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream'
 }
@@ -266,6 +494,15 @@ app.whenReady().then(() => {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
+  ipcMain.handle('cut:select-videos', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Выбери видео в очередь',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v'] }]
+    })
+    return result.canceled ? [] : result.filePaths
+  })
+
   ipcMain.handle('cut:select-music', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Выбери музыку',
@@ -283,6 +520,39 @@ app.whenReady().then(() => {
       filters: [{ name: 'MP4', extensions: ['mp4'] }]
     })
     return result.canceled ? null : (result.filePath ?? null)
+  })
+
+  ipcMain.handle('cut:video-info', async (_event, inputPath: unknown): Promise<IVideoInfo> => {
+    const missing: IVideoInfo = { exists: false, duration: null, width: null, height: null, thumbnailPath: null }
+    if (typeof inputPath !== 'string' || !existsSync(inputPath)) return missing
+    try {
+      return await runPythonJson('thumbnail.py', ['--input', inputPath], parseVideoInfo)
+    } catch {
+      return { ...missing, exists: true }
+    }
+  })
+
+  ipcMain.handle('cut:analyze-silence', (_event, inputPath: unknown) => {
+    if (typeof inputPath !== 'string' || !existsSync(inputPath)) {
+      return Promise.reject(new Error('Видео не найдено'))
+    }
+    return runPythonJson('analyze.py', ['--input', inputPath], parseSilenceAnalysis)
+  })
+
+  ipcMain.handle('cut:transcribe', (_event, inputPath: unknown, language: unknown) => {
+    if (typeof inputPath !== 'string' || !existsSync(inputPath)) {
+      return Promise.reject(new Error('Видео не найдено'))
+    }
+    const lang = typeof language === 'string' && languages.has(language) ? language : 'ru'
+    return runPythonJson('transcribe.py', ['--input', inputPath, '--language', lang], parseTranscriptWords)
+  })
+
+  ipcMain.handle('cut:insights', (_event, inputPath: unknown, language: unknown) => {
+    if (typeof inputPath !== 'string' || !existsSync(inputPath)) {
+      return Promise.reject(new Error('Видео не найдено'))
+    }
+    const lang = typeof language === 'string' && languages.has(language) ? language : 'ru'
+    return runPythonJson('insights.py', ['--input', inputPath, '--language', lang], parseVideoInsights)
   })
 
   ipcMain.handle('cut:start', async (_event, request: unknown) => {

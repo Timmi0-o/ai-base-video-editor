@@ -1,6 +1,7 @@
 import { Composition } from 'remotion'
 import { CaptionOverlay } from './caption-overlay'
-import type { ICaptionsProps } from './i-captions'
+import { IntroOverlay } from './intro-overlay'
+import type { ICaptionsProps, IIntroProps } from './i-captions'
 
 const defaultProps: ICaptionsProps = {
   words: [
@@ -12,7 +13,20 @@ const defaultProps: ICaptionsProps = {
   videoHeight: 1080,
   fps: 30,
   durationInSeconds: 3,
-  fontScale: 1
+  fontScale: 1,
+  style: 'pill',
+  accentColor: '#4F46E5',
+  keywordColor: '#FCD34D'
+}
+
+const defaultIntroProps: IIntroProps = {
+  title: 'Заголовок ролика',
+  subtitle: 'Подзаголовок',
+  videoWidth: 1920,
+  videoHeight: 1080,
+  fps: 30,
+  durationInSeconds: 3.5,
+  accentColor: '#4F46E5'
 }
 
 function evenSize(value: number): number {
@@ -21,20 +35,37 @@ function evenSize(value: number): number {
 
 export function CaptionsRoot() {
   return (
-    <Composition
-      id="captions"
-      component={CaptionOverlay}
-      defaultProps={defaultProps}
-      width={1920}
-      height={324}
-      fps={30}
-      durationInFrames={90}
-      calculateMetadata={({ props }) => ({
-        width: evenSize(props.videoWidth),
-        height: evenSize(props.videoHeight * 0.3),
-        fps: props.fps,
-        durationInFrames: Math.max(1, Math.ceil(props.durationInSeconds * props.fps))
-      })}
-    />
+    <>
+      <Composition
+        id="captions"
+        component={CaptionOverlay}
+        defaultProps={defaultProps}
+        width={1920}
+        height={324}
+        fps={30}
+        durationInFrames={90}
+        calculateMetadata={({ props }) => ({
+          width: evenSize(props.videoWidth),
+          height: evenSize(props.videoHeight * 0.3),
+          fps: props.fps,
+          durationInFrames: Math.max(1, Math.ceil(props.durationInSeconds * props.fps))
+        })}
+      />
+      <Composition
+        id="intro"
+        component={IntroOverlay}
+        defaultProps={defaultIntroProps}
+        width={1920}
+        height={324}
+        fps={30}
+        durationInFrames={105}
+        calculateMetadata={({ props }) => ({
+          width: evenSize(props.videoWidth),
+          height: evenSize(props.videoHeight * 0.3),
+          fps: props.fps,
+          durationInFrames: Math.max(1, Math.ceil(props.durationInSeconds * props.fps))
+        })}
+      />
+    </>
   )
 }

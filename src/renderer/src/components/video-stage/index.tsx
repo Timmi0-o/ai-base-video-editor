@@ -1,0 +1,209 @@
+import { Button } from '@timmi0-o/frontend-core/ui-kit'
+import { Pause, Play, SkipBack, Volume2, VolumeX } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import type { ISilenceAnalysis, IYouTubeChapter } from '../../../../shared/i-cut'
+import { CaptionPreview } from '@/components/caption-preview'
+import { SilenceTimeline } from '@/components/silence-timeline'
+import type { IEditorSettings } from '@/utils/editor-settings'
+import { formatDuration } from '@/utils/format-time'
+import { mediaSrc } from '@/utils/media-src'
+import styles from './video-stage.module.css'
+
+interface IVideoStageProps {
+  inputPath: string
+  settings: IEditorSettings
+  videoRef: RefObject<HTMLVideoElement | null>
+  currentTime: number
+  analysis: ISilenceAnalysis | null
+  analyzing: boolean
+  chapters: IYouTubeChapter[]
+  overlay: ReactNode
+  onTimeChange: (seconds: number) => void
+  onPlayingChange: (playing: boolean) => void
+  onSeek: (seconds: number) => void
+}
+
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+}
+
+export function VideoStage({
+  inputPath,
+  settings,
+  videoRef,
+  currentTime,
+  analysis,
+  analyzing,
+  chapters,
+  overlay,
+  onTimeChange,
+  onPlayingChange,
+  onSeek
+}: IVideoStageProps) {
+  const [frame, setFrame] = useState({ width: 0, height: 0 })
+  const [sourceRatio, setSourceRatio] = useState(16 / 9)
+  const [duration, setDuration] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const [previewError, setPreviewError] = useState(false)
+  const [liveTime, setLiveTime] = useState<number | null>(null)
+  const vertical = settings.aspect === '9:16'
+  const shownTime = liveTime ?? currentTime
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!playing || !video) {
+      setLiveTime(null)
+      return
+    }
+    let frameId = 0
+    const tick = () => {
+      setLiveTime(video.currentTime)
+      frameId = window.requestAnimationFrame(tick)
+    }
+    frameId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frameId)
+  }, [playing, videoRef])
+
+  useEffect(() => {
+    setPreviewError(false)
+    setPlaying(false)
+    setDuration(0)
+  }, [inputPath])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    const measure = () => setFrame({ width: video.clientWidth, height: video.clientHeight })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(video)
+    return () => observer.disconnect()
+  }, [videoRef, inputPath, settings.aspect])
+
+  const togglePlay = () => {
+    const video = videoRef.current
+    if (!video) return
+    if (video.paused) void video.play()
+    else video.pause()
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTextEntry(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
+      const video = videoRef.current
+      if (!video) return
+      if (event.code === 'Space') {
+        event.preventDefault()
+        if (video.paused) void video.play()
+        else video.pause()
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        const delta = event.key === 'ArrowLeft' ? -5 : 5
+        onSeek(Math.max(0, Math.min(video.duration || 0, video.currentTime + delta)))
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [videoRef, onSeek])
+
+  const ratio = vertical ? 9 / 16 : sourceRatio
+  const frameStyle: CSSProperties & Record<'--ratio', number> = { '--ratio': ratio }
+
+  return (
+    <div className={styles.stage}>
+      <div className={styles.viewport}>
+        <div className={styles.frame} style={frameStyle} data-vertical={vertical}>
+          <video
+            ref={videoRef}
+            className={styles.player}
+            style={vertical ? { objectPosition: `${(settings.cropX + 1) * 50}% 50%` } : undefined}
+            src={mediaSrc(inputPath)}
+            preload="auto"
+            muted={muted}
+            onClick={togglePlay}
+            onError={() => setPreviewError(true)}
+            onPlay={() => {
+              setPlaying(true)
+              onPlayingChange(true)
+            }}
+            onPause={() => {
+              setPlaying(false)
+              onPlayingChange(false)
+            }}
+            onTimeUpdate={(event) => onTimeChange(event.currentTarget.currentTime)}
+            onLoadedMetadata={(event) => {
+              const video = event.currentTarget
+              setPreviewError(false)
+              setDuration(video.duration)
+              if (video.videoWidth > 0 && video.videoHeight > 0) setSourceRatio(video.videoWidth / video.videoHeight)
+              if (video.currentTime < 0.05) video.currentTime = Math.min(0.1, video.duration / 2)
+            }}
+          />
+          <CaptionPreview
+            width={frame.width}
+            height={frame.height}
+            captions={settings.captions}
+            scale={settings.captionScale}
+            style={settings.captionStyle}
+            position={settings.captionPosition}
+            accentColor={settings.captionAccentColor}
+            keywordColor={settings.captionKeywordColor}
+            showKeyword={settings.enhancements.keywords}
+            introTitle={settings.introTitle}
+            introSubtitle={settings.introSubtitle}
+          />
+          {previewError ? <p className={styles.error}>Не удалось открыть превью этого файла</p> : null}
+        </div>
+        {overlay ? <div className={styles.overlay}>{overlay}</div> : null}
+      </div>
+
+      <div className={styles.dock}>
+        <div className={styles.transport}>
+          <Button variant="ghost" size="sm" isIconOnly aria-label="В начало" onClick={() => onSeek(0)}>
+            <SkipBack size={16} strokeWidth={2} />
+          </Button>
+          <Button
+            className={styles.play}
+            variant="primary"
+            size="sm"
+            isIconOnly
+            aria-label={playing ? 'Пауза' : 'Воспроизвести'}
+            title="Пробел"
+            onClick={togglePlay}
+          >
+            {playing ? <Pause size={16} strokeWidth={2.25} /> : <Play size={16} strokeWidth={2.25} />}
+          </Button>
+          <span className={styles.timecode}>
+            <span>{formatDuration(shownTime)}</span>
+            <span className={styles.timecodeTotal}>/ {formatDuration(duration)}</span>
+          </span>
+          <span className={styles.spacer} />
+          <span className={styles.formatBadge}>{vertical ? '9:16 · 1080×1920' : 'Исходный формат'}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            aria-label={muted ? 'Включить звук' : 'Выключить звук'}
+            onClick={() => setMuted((value) => !value)}
+          >
+            {muted ? <VolumeX size={16} strokeWidth={2} /> : <Volume2 size={16} strokeWidth={2} />}
+          </Button>
+        </div>
+
+        <SilenceTimeline
+          analysis={analysis}
+          loading={analyzing}
+          duration={duration}
+          cutSilence={settings.cutSilence}
+          minSilenceSeconds={settings.minSilenceSeconds}
+          currentTime={shownTime}
+          chapters={chapters}
+          onSeek={onSeek}
+        />
+      </div>
+    </div>
+  )
+}

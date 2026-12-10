@@ -1,0 +1,35 @@
+.split {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 1px;
+}
+
+.main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.menu {
+  min-width: 280px;
+}
+
+.target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.targetName {
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--app-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

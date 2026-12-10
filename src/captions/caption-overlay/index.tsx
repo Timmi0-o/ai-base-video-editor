@@ -17,7 +17,8 @@ const INDICATOR_SPRING = { damping: 13, stiffness: 210, mass: 0.7 }
 const POP_SPRING = { damping: 9, stiffness: 260, mass: 0.6 }
 const ENTER_SPRING = { damping: 15, stiffness: 170, mass: 0.8 }
 const EXIT_SECONDS = 0.14
-const KEYWORD_COLOR = '#FCD34D'
+const DEFAULT_ACCENT = '#4F46E5'
+const DEFAULT_KEYWORD = '#FCD34D'
 
 function useCaptionFont(): boolean {
   const [ready, setReady] = useState(false)
@@ -43,7 +44,15 @@ function activeIndex(line: ICaptionLine, time: number): number {
   return index
 }
 
-export function CaptionOverlay({ words, videoWidth, videoHeight, fontScale }: ICaptionsProps) {
+export function CaptionOverlay({
+  words,
+  videoWidth,
+  videoHeight,
+  fontScale,
+  style = 'pill',
+  accentColor = DEFAULT_ACCENT,
+  keywordColor = DEFAULT_KEYWORD
+}: ICaptionsProps) {
   const ready = useCaptionFont()
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
@@ -52,6 +61,7 @@ export function CaptionOverlay({ words, videoWidth, videoHeight, fontScale }: IC
   const padX = fontSize * 0.42
   const padY = fontSize * 0.24
   const inset = Math.max(4, fontSize * 0.1)
+  const safeBottom = Math.round(videoHeight * 0.03)
 
   const lines = useMemo(
     () => (ready ? buildCaptionLines(words, fontSize, Math.min(videoWidth * 0.82, fontSize * 26)) : []),
@@ -88,60 +98,90 @@ export function CaptionOverlay({ words, videoWidth, videoHeight, fontScale }: IC
   const stretch = 1 + Math.sin(Math.min(1, move) * Math.PI) * 0.08
   const thumbOpacity = previous ? 1 : interpolate(move, [0, 0.5], [0, 1], { extrapolateRight: 'clamp' })
   const pop = spring({ frame: frame - box.word.start * fps, fps, config: POP_SPRING })
-  const popScale = interpolate(pop, [0, 1], [0.92, 1])
+  const popScale = interpolate(pop, [0, 1], [style === 'pill' ? 0.92 : 1.12, 1])
+
+  const isPill = style === 'pill'
+  const isOutline = style === 'outline'
+  const strokeWidth = Math.max(3, Math.round(fontSize * 0.14))
 
   return (
     <AbsoluteFill style={{ justifyContent: 'flex-end', alignItems: 'center' }}>
       <div
         style={{
           position: 'relative',
-          marginBottom: videoHeight * 0.055,
+          marginBottom: safeBottom,
           width: trackWidth,
           height: trackHeight,
-          borderRadius: trackHeight / 2,
-          background: 'rgba(12, 13, 15, 0.74)',
-          boxShadow: '0 10px 30px rgba(0, 0, 0, 0.35)',
+          borderRadius: isPill ? trackHeight / 2 : 0,
+          background: isPill ? 'rgba(12, 13, 15, 0.74)' : 'transparent',
+          boxShadow: isPill ? '0 10px 30px rgba(0, 0, 0, 0.35)' : undefined,
           opacity: lineOpacity,
           transform: `translateY(${lineShift}px) scale(${lineScale})`,
           filter: lineBlur > 0.05 ? `blur(${lineBlur}px)` : undefined
         }}
       >
-        <div
-          style={{
-            position: 'absolute',
-            left: inset + thumbLeft,
-            top: inset,
-            width: thumbWidth + padX * 2,
-            height: thumbHeight,
-            borderRadius: thumbHeight / 2,
-            background: 'linear-gradient(135deg, #6366F1 0%, #4F46E5 60%, #4338CA 100%)',
-            boxShadow: '0 6px 22px rgba(79, 70, 229, 0.55)',
-            opacity: thumbOpacity,
-            transform: `scaleY(${1 / stretch}) scaleX(${stretch})`
-          }}
-        />
-        {line.boxes.map((item, index) => (
-          <span
-            key={`${item.word.start}-${index}`}
+        {isPill ? (
+          <div
             style={{
               position: 'absolute',
-              left: inset + padX + item.left,
+              left: inset + thumbLeft,
               top: inset,
-              lineHeight: `${thumbHeight}px`,
+              width: thumbWidth + padX * 2,
               height: thumbHeight,
-              fontFamily: CAPTION_FONT,
-              fontWeight: CAPTION_WEIGHT,
-              fontSize,
-              whiteSpace: 'pre',
-              color: item.word.emphasis && index !== current ? KEYWORD_COLOR : '#ffffff',
-              opacity: index > current ? 0.86 : 1,
-              transform: index === current ? `scale(${popScale})` : undefined,
-              transformOrigin: '50% 60%'
+              borderRadius: thumbHeight / 2,
+              background: accentColor,
+              boxShadow: `0 6px 22px ${accentColor}88`,
+              opacity: thumbOpacity,
+              transform: `scaleY(${1 / stretch}) scaleX(${stretch})`
             }}
-          >
-            {item.word.text}
-          </span>
-        ))}
+          />
+        ) : null}
+        {line.boxes.map((item, index) => {
+          const isCurrent = index === current
+          const wordColor = isPill
+            ? item.word.emphasis && !isCurrent
+              ? keywordColor
+              : '#ffffff'
+            : isCurrent
+              ? accentColor
+              : item.word.emphasis
+                ? keywordColor
+                : '#ffffff'
+
+          const textShadow = isOutline
+            ? '0 4px 14px rgba(0, 0, 0, 0.72)'
+            : style === 'shadow'
+              ? isCurrent
+                ? `0 0 24px ${accentColor}99, 0 4px 18px rgba(0, 0, 0, 0.92), 0 1px 4px rgba(0, 0, 0, 0.95)`
+                : '0 4px 18px rgba(0, 0, 0, 0.92), 0 1px 4px rgba(0, 0, 0, 0.95)'
+              : undefined
+
+          return (
+            <span
+              key={`${item.word.start}-${index}`}
+              style={{
+                position: 'absolute',
+                left: inset + padX + item.left,
+                top: inset,
+                lineHeight: `${thumbHeight}px`,
+                height: thumbHeight,
+                fontFamily: CAPTION_FONT,
+                fontWeight: CAPTION_WEIGHT,
+                fontSize,
+                whiteSpace: 'pre',
+                color: wordColor,
+                WebkitTextStroke: isOutline ? `${strokeWidth}px rgba(0, 0, 0, 0.92)` : undefined,
+                paintOrder: isOutline ? 'stroke fill' : undefined,
+                textShadow,
+                opacity: index > current ? 0.86 : 1,
+                transform: isCurrent ? `scale(${popScale})` : undefined,
+                transformOrigin: '50% 60%'
+              }}
+            >
+              {item.word.text}
+            </span>
+          )
+        })}
       </div>
     </AbsoluteFill>
   )

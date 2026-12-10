@@ -1,47 +1,57 @@
-import { Button, Select, Slider } from '@timmi0-o/frontend-core/ui-kit'
-import { useEffect, useRef, useState } from 'react'
+import { Button, Drawer } from '@timmi0-o/frontend-core/ui-kit'
+import { Layers } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import captionFont from '../../../../../pipeline/fonts/Montserrat-ExtraBold.ttf'
-import type { ICutEnhancements, ICutProgress, ICutStage } from '../../../../shared/i-cut'
-import { CutEnhancements } from '@/components/cut-enhancements'
+import type {
+  IClipSuggestion,
+  ICutEnhancements,
+  ICutProgress,
+  ICutRequest,
+  ICutStage,
+  ISilenceAnalysis,
+  ITranscriptWord,
+  IVideoInfo,
+  IVideoInsights
+} from '../../../../shared/i-cut'
 import { CutProgress } from '@/components/cut-progress'
-import { SettingSwitch } from '@/components/setting-switch'
+import { EditorInspector } from '@/components/editor-inspector'
+import { EditorTopbar } from '@/components/editor-topbar'
+import { ExportMenu } from '@/components/export-menu'
+import { HomeScreen } from '@/components/home-screen'
+import { InsightsPanel } from '@/components/insights-panel'
+import { PresetsMenu } from '@/components/presets-menu'
+import { QueuePanel, type IQueueItem } from '@/components/queue-panel'
+import { TranscriptEditor } from '@/components/transcript-editor'
+import { VideoStage } from '@/components/video-stage'
+import {
+  DEFAULT_EDITOR_SETTINGS,
+  applyPresetSettings,
+  toCutRequestSettings,
+  toPresetSettings,
+  type IEditorSettings,
+  type IEditorSettingsPatch
+} from '@/utils/editor-settings'
 import { fileLabel } from '@/utils/file-label'
+import { formatDuration } from '@/utils/format-time'
+import { BUILTIN_PRESETS, loadCustomPresets, saveCustomPresets, type ICutPreset } from '@/utils/presets'
+import { loadRecentVideos, saveRecentVideos, withRecentVideo, type IRecentVideo } from '@/utils/recent-videos'
 import styles from './cut-screen.module.css'
-
-function sliderNumber(value: number | readonly number[]): number {
-  return typeof value === 'number' ? value : (value[0] ?? 0)
-}
-
-const defaultEnhancements: ICutEnhancements = {
-  cleanAudio: true,
-  autoColor: true,
-  zoomCuts: true,
-  shotZoom: false,
-  shotZoomMinSeconds: 2,
-  keywords: false,
-  look: 'none',
-  musicPath: null
-}
 
 const PREVIEW_SECONDS = 60
 
 type IPhase = 'idle' | 'running' | 'done' | 'error'
-type ILanguage = 'ru' | 'en' | 'auto'
 
 const emptyProgress: ICutProgress = { message: '', stage: null, fraction: null }
 
-function runStages(cutSilence: boolean, captions: boolean, enhancements: ICutEnhancements): ICutStage[] {
+function runStages(settings: IEditorSettings, hasTranscript: boolean): ICutStage[] {
+  const { enhancements } = settings
   const stages: ICutStage[] = ['prepare']
-  if (cutSilence) stages.push('silence')
-  if (captions) stages.push('speech')
-  if (captions && enhancements.keywords) stages.push('keywords')
+  if (settings.cutSilence) stages.push('silence')
+  if ((settings.captions || enhancements.cutFillers) && !hasTranscript) stages.push('speech')
+  if (settings.captions && enhancements.keywords) stages.push('keywords')
   if (enhancements.autoColor || enhancements.look !== 'none') stages.push('color')
   stages.push('montage', 'final')
   return stages
-}
-
-function mediaSrc(filePath: string): string {
-  return `media://local${encodeURI(filePath).replace(/#/g, '%23')}`
 }
 
 function withSuffix(filePath: string, suffix: string, extension: string): string {
@@ -58,15 +68,18 @@ function errorMessage(caught: unknown): string {
   return caught.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
+function videoMeta(info: IVideoInfo | null): string {
+  if (!info?.exists) return ''
+  const parts: string[] = []
+  if (info.duration) parts.push(formatDuration(info.duration))
+  if (info.width && info.height) parts.push(`${info.width}×${info.height}`)
+  return parts.join(' · ')
+}
+
 export function CutScreen() {
   const [inputPath, setInputPath] = useState<string | null>(null)
   const [outputPath, setOutputPath] = useState<string | null>(null)
-  const [cutSilence, setCutSilence] = useState(false)
-  const [minSilenceSeconds, setMinSilenceSeconds] = useState(0.5)
-  const [captions, setCaptions] = useState(true)
-  const [captionScale, setCaptionScale] = useState(1)
-  const [language, setLanguage] = useState<ILanguage>('ru')
-  const [enhancements, setEnhancements] = useState(defaultEnhancements)
+  const [settings, setSettings] = useState<IEditorSettings>(DEFAULT_EDITOR_SETTINGS)
   const [phase, setPhase] = useState<IPhase>('idle')
   const [progress, setProgress] = useState(emptyProgress)
   const [stages, setStages] = useState<ICutStage[]>([])
@@ -75,8 +88,22 @@ export function CutScreen() {
   const [error, setError] = useState('')
 
   const videoRef = useRef<HTMLVideoElement>(null)
-  const [frame, setFrame] = useState({ width: 0, height: 0 })
-  const [previewError, setPreviewError] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [videoInfo, setVideoInfo] = useState<IVideoInfo | null>(null)
+  const [silenceAnalysis, setSilenceAnalysis] = useState<ISilenceAnalysis | null>(null)
+  const [analyzingSilence, setAnalyzingSilence] = useState(false)
+  const [transcriptWords, setTranscriptWords] = useState<ITranscriptWord[] | null>(null)
+  const [transcribing, setTranscribing] = useState(false)
+  const [transcriptError, setTranscriptError] = useState('')
+  const [insights, setInsights] = useState<IVideoInsights | null>(null)
+  const [loadingInsights, setLoadingInsights] = useState(false)
+  const [insightsError, setInsightsError] = useState('')
+  const [customPresets, setCustomPresets] = useState<ICutPreset[]>(() => loadCustomPresets())
+  const [recent, setRecent] = useState<IRecentVideo[]>(() => loadRecentVideos())
+  const [queue, setQueue] = useState<IQueueItem[]>([])
+  const [isQueueOpen, setIsQueueOpen] = useState(false)
+  const cancelQueueRef = useRef(false)
 
   useEffect(() => {
     if (!window.cut) return
@@ -89,25 +116,124 @@ export function CutScreen() {
   }, [])
 
   useEffect(() => {
+    if (!inputPath || !window.cut?.analyzeSilence) {
+      setSilenceAnalysis(null)
+      return
+    }
+    let cancelled = false
+    setAnalyzingSilence(true)
+    setSilenceAnalysis(null)
+    void window.cut
+      .analyzeSilence(inputPath)
+      .then((result) => {
+        if (!cancelled) setSilenceAnalysis(result)
+      })
+      .catch(() => {
+        if (!cancelled) setSilenceAnalysis(null)
+      })
+      .finally(() => {
+        if (!cancelled) setAnalyzingSilence(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [inputPath])
+
+  useEffect(() => {
+    setVideoInfo(null)
+    if (!inputPath || !window.cut?.videoInfo) return
+    let cancelled = false
+    void window.cut
+      .videoInfo(inputPath)
+      .then((info) => {
+        if (!cancelled) setVideoInfo(info)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [inputPath])
+
+  const updateRecent = (update: (items: IRecentVideo[]) => IRecentVideo[]) => {
+    setRecent((current) => {
+      const next = update(current)
+      saveRecentVideos(next)
+      return next
+    })
+  }
+
+  const seekVideo = useCallback((seconds: number) => {
     const video = videoRef.current
     if (!video) return
-    const measure = () => setFrame({ width: video.clientWidth, height: video.clientHeight })
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(video)
-    return () => observer.disconnect()
-  }, [inputPath])
+    video.currentTime = seconds
+    setCurrentTime(seconds)
+  }, [])
+
+  const openVideo = (nextPath: string, nextOutput?: string) => {
+    setInputPath(nextPath)
+    setCurrentTime(0)
+    setTranscriptWords(null)
+    setTranscriptError('')
+    setInsights(null)
+    setInsightsError('')
+    setOutputPath(nextOutput ?? withSuffix(nextPath, '-нарезка', '.mp4'))
+    setPhase('idle')
+    setProgress(emptyProgress)
+    setError('')
+    updateRecent((items) => withRecentVideo(items, nextPath))
+  }
+
+  const closeVideo = () => {
+    videoRef.current?.pause()
+    setInputPath(null)
+    setOutputPath(null)
+    setPhase('idle')
+  }
 
   const chooseVideo = async () => {
     if (!window.cut) return
     const nextPath = await window.cut.selectVideo()
     if (!nextPath) return
-    setInputPath(nextPath)
-    setPreviewError(false)
-    setOutputPath(withSuffix(nextPath, '-нарезка', '.mp4'))
-    setPhase('idle')
-    setProgress(emptyProgress)
-    setError('')
+    openVideo(nextPath)
+  }
+
+  const addVideosToQueue = async () => {
+    if (!window.cut?.selectVideos) return
+    const paths = await window.cut.selectVideos()
+    if (paths.length === 0) return
+    const added: IQueueItem[] = paths.map((filePath) => ({
+      id: `${filePath}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      inputPath: filePath,
+      outputPath: withSuffix(filePath, '-нарезка', '.mp4'),
+      status: 'pending'
+    }))
+    setQueue((current) => [...current, ...added])
+    if (!inputPath) openVideo(added[0].inputPath, added[0].outputPath)
+    setIsQueueOpen(true)
+  }
+
+  const updateSettings = (patch: IEditorSettingsPatch) => {
+    setSettings((current) => ({ ...current, ...patch }))
+  }
+
+  const updateEnhancements = (patch: Partial<ICutEnhancements>) => {
+    const { cutFillers } = patch
+    if (cutFillers !== undefined && cutFillers !== settings.enhancements.cutFillers && transcriptWords) {
+      setTranscriptWords(transcriptWords.map((word) => (word.filler ? { ...word, deleted: cutFillers } : word)))
+    }
+    setSettings((current) => ({ ...current, enhancements: { ...current.enhancements, ...patch } }))
+  }
+
+  const savePreset = (name: string) => {
+    const updated = [...customPresets, { id: `custom-${Date.now()}`, name, settings: toPresetSettings(settings) }]
+    setCustomPresets(updated)
+    saveCustomPresets(updated)
+  }
+
+  const deletePreset = (id: string) => {
+    const updated = customPresets.filter((item) => item.id !== id)
+    setCustomPresets(updated)
+    saveCustomPresets(updated)
   }
 
   const chooseOutput = async () => {
@@ -119,30 +245,68 @@ export function CutScreen() {
   const chooseMusic = async () => {
     if (!window.cut) return
     const musicPath = await window.cut.selectMusic()
-    if (musicPath) setEnhancements((current) => ({ ...current, musicPath }))
+    if (musicPath) updateEnhancements({ musicPath })
   }
 
-  const start = async (previewSeconds: number | null) => {
+  const runTranscribe = async () => {
+    if (!window.cut?.transcribe || !inputPath) return
+    setTranscribing(true)
+    setTranscriptError('')
+    try {
+      const words = await window.cut.transcribe(inputPath, settings.language)
+      setTranscriptWords(
+        settings.enhancements.cutFillers ? words.map((word) => (word.filler ? { ...word, deleted: true } : word)) : words
+      )
+    } catch (caught) {
+      setTranscriptError(errorMessage(caught))
+    } finally {
+      setTranscribing(false)
+    }
+  }
+
+  const runInsights = async () => {
+    if (!window.cut?.insights || !inputPath) return
+    setLoadingInsights(true)
+    setInsightsError('')
+    try {
+      setInsights(await window.cut.insights(inputPath, settings.language))
+    } catch (caught) {
+      setInsightsError(errorMessage(caught))
+    } finally {
+      setLoadingInsights(false)
+    }
+  }
+
+  const buildRequest = (source: string, target: string, extra: Partial<ICutRequest> = {}): ICutRequest => ({
+    inputPath: source,
+    outputPath: target,
+    ...toCutRequestSettings(settings),
+    previewSeconds: null,
+    ...extra
+  })
+
+  const start = async (previewSeconds: number | null, clip?: { start: number; end: number; suffix: string }) => {
     if (!window.cut || !inputPath || !outputPath) return
-    const target = previewSeconds ? withSuffix(outputPath, '-проба', '.mp4') : outputPath
+    const target = clip
+      ? withSuffix(outputPath, clip.suffix, '.mp4')
+      : previewSeconds
+        ? withSuffix(outputPath, '-проба', '.mp4')
+        : outputPath
     setPhase('running')
     setError('')
     setResultPath(target)
     setProgress({ ...emptyProgress, message: 'Запускаю' })
-    setStages(runStages(cutSilence, captions, enhancements))
+    setStages(runStages(settings, Boolean(transcriptWords?.length)))
     setStartedAt(Date.now())
     try {
-      await window.cut.start({
-        inputPath,
-        outputPath: target,
-        cutSilence,
-        minSilenceSeconds,
-        captions,
-        captionScale,
-        language,
-        enhancements: { ...enhancements, keywords: captions && enhancements.keywords },
-        previewSeconds
-      })
+      await window.cut.start(
+        buildRequest(inputPath, target, {
+          previewSeconds: clip ? null : previewSeconds,
+          clipStart: clip ? clip.start : null,
+          clipEnd: clip ? clip.end : null,
+          transcriptWords
+        })
+      )
       setPhase('done')
     } catch (caught) {
       setPhase('error')
@@ -150,166 +314,196 @@ export function CutScreen() {
     }
   }
 
+  const exportClip = (clip: IClipSuggestion, index: number) => {
+    void start(null, { start: clip.start, end: clip.end, suffix: `-клип-${index + 1}` })
+  }
+
+  const runQueue = async () => {
+    if (!window.cut) return
+    const items = queue.filter((item) => item.status === 'pending' || item.status === 'error')
+    if (items.length === 0) return
+    cancelQueueRef.current = false
+    setIsQueueOpen(false)
+    setPhase('running')
+    setError('')
+    for (const item of items) {
+      if (cancelQueueRef.current) break
+      setQueue((current) =>
+        current.map((entry) => (entry.id === item.id ? { ...entry, status: 'running', error: undefined } : entry))
+      )
+      setResultPath(item.outputPath)
+      setProgress({ ...emptyProgress, message: `Очередь: ${fileLabel(item.inputPath)}` })
+      setStages(runStages(settings, false))
+      setStartedAt(Date.now())
+      try {
+        await window.cut.start(buildRequest(item.inputPath, item.outputPath))
+        setQueue((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: 'done' } : entry)))
+      } catch (caught) {
+        const message = errorMessage(caught)
+        setQueue((current) =>
+          current.map((entry) => (entry.id === item.id ? { ...entry, status: 'error', error: message } : entry))
+        )
+        if (message === 'Остановлено' || cancelQueueRef.current) {
+          setPhase('error')
+          setError(message)
+          return
+        }
+      }
+    }
+    setPhase('done')
+  }
+
+  const cancelRun = () => {
+    cancelQueueRef.current = true
+    void window.cut?.cancel()
+  }
+
   const running = phase === 'running'
   const showProgress = phase !== 'idle' && stages.length > 0
+  const queuePending = queue.filter((item) => item.status === 'pending' || item.status === 'error').length
 
-  return (
-    <main className={styles.screen}>
-      <div className={styles.layout}>
-        <header>
-          <h1 className={styles.title}>Нарезка</h1>
-          <p className={styles.lead}>
-            Видео остаётся на этом компьютере. Паузы и субтитры включаются отдельно, в настройках.
-          </p>
-        </header>
+  if (!inputPath || !outputPath) {
+    return (
+      <HomeScreen
+        recent={recent}
+        onChooseVideo={() => void chooseVideo()}
+        onChooseQueue={() => void addVideosToQueue()}
+        onOpenRecent={(path) => openVideo(path)}
+        onRemoveRecent={(path) => updateRecent((items) => items.filter((item) => item.path !== path))}
+        onClearRecent={() => updateRecent(() => [])}
+      />
+    )
+  }
 
-        {!inputPath ? (
-          <Button className={styles.drop} variant="unstyled" onClick={() => void chooseVideo()}>
-            <span className={styles.dropTitle}>Выбрать видео</span>
-            <span className={styles.meta}>mp4, mov и другие записи с этого компьютера</span>
+  const progressCard = showProgress ? (
+    <div className={styles.progressCard}>
+      <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
+      {phase === 'error' && error ? <p className={styles.error}>{error}</p> : null}
+      <div className={styles.progressActions}>
+        {running ? (
+          <Button variant="danger" size="sm" onClick={cancelRun}>
+            Остановить
           </Button>
         ) : (
-        <div className={styles.workspace}>
-          <div className={styles.preview}>
-            <div className={styles.stage}>
-              <video
-                ref={videoRef}
-                className={styles.player}
-                src={mediaSrc(inputPath)}
-                controls
-                preload="auto"
-                onError={() => setPreviewError(true)}
-                onLoadedMetadata={(event) => {
-                  setPreviewError(false)
-                  const video = event.currentTarget
-                  if (video.currentTime < 0.05) video.currentTime = Math.min(0.1, video.duration / 2)
-                }}
-              />
-              {captions && frame.height > 0 ? (
-                <div
-                  className={styles.caption}
-                  style={{ fontSize: Math.round(Math.min(frame.width, frame.height) * 0.046 * captionScale) }}
-                >
-                  знаю, что я <span className={styles.captionWord}>приду</span>
-                </div>
-              ) : null}
-            </div>
-            {previewError ? <p className={styles.error}>Не удалось открыть превью этого файла</p> : null}
-            {showProgress ? (
-              <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setPhase('idle')}>
+              Закрыть
+            </Button>
+            {phase === 'done' && resultPath ? (
+              <Button variant="primary" size="sm" onClick={() => void window.cut.reveal(resultPath)}>
+                Показать в Finder
+              </Button>
             ) : null}
-          </div>
-
-          <div className={styles.column}>
-        <section className={styles.card}>
-          <div className={styles.settings} data-locked={running} inert={running ? true : undefined}>
-          <div>
-            <p className={styles.fileName}>{fileLabel(inputPath)}</p>
-            <p className={styles.meta}>{outputPath}</p>
-          </div>
-
-          <div className={styles.group}>
-            <span className={styles.groupTitle}>Тишина</span>
-            <SettingSwitch
-              label="Вырезать паузы"
-              description={cutSilence ? 'Склейка резким кадром' : 'Пока выключено, ролик остаётся целиком'}
-              isChecked={cutSilence}
-              onCheckedChange={setCutSilence}
-            />
-            {cutSilence ? (
-              <Slider
-                label="Резать паузы длиннее"
-                min={0.3}
-                max={1.2}
-                step={0.1}
-                value={minSilenceSeconds}
-                formatValue={(value) => `${value.toFixed(1)} с`}
-                onValueChange={(value) => setMinSilenceSeconds(sliderNumber(value))}
-              />
-            ) : null}
-          </div>
-
-          <div className={styles.group}>
-            <span className={styles.groupTitle}>Субтитры</span>
-            <SettingSwitch
-              label="Вшить субтитры"
-              description="Слово подсвечивается по ходу речи"
-              isChecked={captions}
-              onCheckedChange={setCaptions}
-            />
-            {captions ? (
-              <>
-                <Slider
-                  label="Размер"
-                  min={0.7}
-                  max={1.5}
-                  step={0.1}
-                  value={captionScale}
-                  formatValue={(value) => `${Math.round(value * 100)}%`}
-                  onValueChange={(value) => setCaptionScale(sliderNumber(value))}
-                />
-                <Select
-                  label="Язык речи"
-                  options={[
-                    { value: 'ru', label: 'Русский' },
-                    { value: 'en', label: 'English' },
-                    { value: 'auto', label: 'Определить' }
-                  ]}
-                  value={language}
-                  onChange={(next) => {
-                    if (next === 'ru' || next === 'en' || next === 'auto') setLanguage(next)
-                  }}
-                />
-              </>
-            ) : null}
-          </div>
-
-          <CutEnhancements
-            value={enhancements}
-            disabled={false}
-            captionsOn={captions}
-            onChange={setEnhancements}
-            onChooseMusic={() => void chooseMusic()}
-          />
-
-          <div className={styles.actions}>
-            <Button variant="secondary" onClick={() => void chooseVideo()}>
-              Другое видео
-            </Button>
-            <Button
-              variant="secondary"
-              isDisabled={!inputPath}
-              title="Собрать только первую минуту, чтобы проверить настройки"
-              onClick={() => void start(PREVIEW_SECONDS)}
-            >
-              Проба 1 мин
-            </Button>
-            <Button variant="primary" isDisabled={!inputPath} onClick={() => void start(null)}>
-              Собрать
-            </Button>
-          </div>
-
-          <Button variant="ghost" size="sm" onClick={() => void chooseOutput()}>
-            Изменить папку сохранения
-          </Button>
-          {phase === 'error' ? <p className={styles.error}>{error}</p> : null}
-          {phase === 'done' && resultPath ? (
-            <Button variant="ghost" size="sm" onClick={() => void window.cut.reveal(resultPath)}>
-              Показать в Finder
-            </Button>
-          ) : null}
-          </div>
-
-          {running ? (
-            <Button variant="danger" onClick={() => void window.cut.cancel()}>
-              Остановить
-            </Button>
-          ) : null}
-        </section>
-          </div>
-        </div>
+          </>
         )}
       </div>
+    </div>
+  ) : null
+
+  return (
+    <main className={styles.editor}>
+      <div className={styles.topbar}>
+        <EditorTopbar
+          title={fileLabel(inputPath)}
+          meta={videoMeta(videoInfo)}
+          backDisabled={running}
+          onBack={closeVideo}
+          actions={
+            <>
+              <PresetsMenu
+                builtinPresets={BUILTIN_PRESETS}
+                customPresets={customPresets}
+                disabled={running}
+                onApply={(preset) => setSettings((current) => applyPresetSettings(current, preset))}
+                onSave={savePreset}
+                onDelete={deletePreset}
+              />
+              <Button variant="ghost" size="sm" onClick={() => setIsQueueOpen(true)}>
+                <Layers size={15} strokeWidth={2} aria-hidden="true" />
+                Очередь
+                {queuePending > 0 ? <span className={styles.count}>{queuePending}</span> : null}
+              </Button>
+              <span className={styles.divider} aria-hidden="true" />
+              <ExportMenu
+                outputPath={outputPath}
+                resultPath={phase === 'done' ? resultPath : null}
+                disabled={running}
+                onExport={() => void start(null)}
+                onPreview={() => void start(PREVIEW_SECONDS)}
+                onChooseOutput={() => void chooseOutput()}
+                onReveal={(filePath) => void window.cut.reveal(filePath)}
+              />
+            </>
+          }
+        />
+      </div>
+
+      <TranscriptEditor
+        words={transcriptWords}
+        loading={transcribing}
+        error={transcriptError}
+        currentTime={currentTime}
+        followPlayback={playing}
+        disabled={running}
+        onTranscribe={() => void runTranscribe()}
+        onChange={setTranscriptWords}
+        onSeek={seekVideo}
+      />
+
+      <VideoStage
+        inputPath={inputPath}
+        settings={settings}
+        videoRef={videoRef}
+        currentTime={currentTime}
+        analysis={silenceAnalysis}
+        analyzing={analyzingSilence}
+        chapters={insights?.chapters ?? []}
+        overlay={progressCard}
+        onTimeChange={setCurrentTime}
+        onPlayingChange={setPlaying}
+        onSeek={seekVideo}
+      />
+
+      <EditorInspector
+        settings={settings}
+        locked={running}
+        onChange={updateSettings}
+        onEnhancementsChange={updateEnhancements}
+        onChooseMusic={() => void chooseMusic()}
+        insights={
+          <InsightsPanel
+            insights={insights}
+            loading={loadingInsights}
+            error={insightsError}
+            disabled={running}
+            onGenerate={() => void runInsights()}
+            onSeek={seekVideo}
+            onExportClip={exportClip}
+          />
+        }
+      />
+
+      <Drawer open={isQueueOpen} onOpenChange={setIsQueueOpen} title="Очередь" width={400} direction="right">
+        <Drawer.Header>
+          <Drawer.Title>Очередь</Drawer.Title>
+          <Drawer.CloseButton />
+        </Drawer.Header>
+        <Drawer.Body>
+          <QueuePanel
+            items={queue}
+            activeInputPath={inputPath}
+            running={running}
+            onAddFiles={() => void addVideosToQueue()}
+            onSelect={(item) => {
+              openVideo(item.inputPath, item.outputPath)
+              setIsQueueOpen(false)
+            }}
+            onRemove={(id) => setQueue((current) => current.filter((item) => item.id !== id))}
+            onReveal={(filePath) => void window.cut?.reveal(filePath)}
+            onRunQueue={() => void runQueue()}
+          />
+        </Drawer.Body>
+      </Drawer>
     </main>
   )
 }

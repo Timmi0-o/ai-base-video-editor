@@ -1,280 +1,81 @@
-.screen {
-  min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  padding: 40px 24px 32px;
+.editor {
+  display: grid;
+  grid-template-rows: var(--topbar-height) minmax(0, 1fr);
+  grid-template-columns: 300px minmax(0, 1fr) 352px;
+  height: 100vh;
+  background: var(--app-bg);
 }
 
-.layout {
-  width: min(100%, 68rem);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.topbar {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
-.workspace {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 16px;
+.divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--app-border-strong);
 }
 
-.drop {
-  align-self: center;
-  width: min(100%, 28rem);
-  min-height: 280px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 32px;
-  border-radius: 1.5rem;
-  border: 1px dashed var(--field-border);
-  background: var(--card-bg);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.dropTitle {
-  font-size: 1.05rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.preview {
-  flex: 1 1 22rem;
-  min-width: 18rem;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.stage {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  max-height: 420px;
-  overflow: hidden;
-  border-radius: 1.5rem;
-  background: #000;
-  border: 1px solid var(--card-border);
-}
-
-.player {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: transparent;
-  border: 0;
-}
-
-.caption {
-  position: absolute;
-  left: 50%;
-  bottom: 16%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  max-width: 92%;
-  padding: 0.22em 0.5em;
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 999px;
-  background: rgb(12 13 15 / 0.74);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
-  color: #fff;
-  font-family: Montserrat, sans-serif;
-  font-weight: 800;
-  line-height: 1.2;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.captionWord {
-  margin: 0 0.12em;
-  padding: 0.06em 0.38em;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 60%, #4338ca 100%);
-  box-shadow: 0 6px 22px rgb(79 70 229 / 0.55);
-}
-
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--card-border);
-}
-
-.groupTitle {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.column {
-  width: min(100%, 32rem);
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.title {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.lead {
-  margin: 6px 0 0;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  border-radius: 1.5rem;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
-}
-
-.settings {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  transition: opacity 0.25s ease;
-}
-
-.settings[data-locked='true'] {
-  opacity: 0.34;
-  filter: grayscale(0.35);
-  pointer-events: none;
-  user-select: none;
-}
-
-.cancel {
-  align-self: flex-start;
-  height: 40px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--button-bg);
-  color: var(--button-text);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.fileName {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.35;
-  word-break: break-word;
-}
-
-.meta {
-  margin: 4px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.4;
-  word-break: break-all;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.fieldLabel {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.range {
-  flex: 1;
-  accent-color: var(--button-bg);
-}
-
-.value {
-  min-width: 3.2rem;
+  background: var(--app-accent);
+  color: var(--app-accent-contrast);
+  font-size: 11px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 600;
 }
 
-.select {
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--field-border);
-  background: var(--field-bg);
-  color: var(--text-primary);
-}
-
-.actions {
+.progressCard {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--app-border);
+  background: var(--panel);
+  box-shadow: var(--shadow-float);
+  animation: rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.progressActions {
+  display: flex;
+  justify-content: flex-end;
   gap: 8px;
-}
-
-.primary,
-.secondary,
-.link {
-  border: 0;
-  cursor: pointer;
-}
-
-.primary,
-.secondary {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 999px;
-}
-
-.primary {
-  background: var(--button-bg);
-  color: var(--button-text);
-  font-weight: 600;
-}
-
-.secondary {
-  background: transparent;
-  color: var(--text-primary);
-  border: 1px solid var(--field-border);
-}
-
-.primary:disabled,
-.secondary:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.link {
-  padding: 0;
-  background: none;
-  color: var(--text-secondary);
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  padding: 0 16px 16px;
 }
 
 .error {
   margin: 0;
-  font-size: 13px;
-  color: var(--danger);
+  padding: 0 16px 12px;
+  color: var(--app-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 1280px) {
+  .editor {
+    grid-template-columns: 260px minmax(0, 1fr) 320px;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressCard {
+    animation: none;
+  }
 }

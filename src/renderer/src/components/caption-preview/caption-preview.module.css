@@ -1,0 +1,64 @@
+.caption {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  max-width: 92%;
+  padding: 0.22em 0.5em;
+  border-radius: 999px;
+  color: #fff;
+  font-family: Montserrat, sans-serif;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.caption[data-style='pill'] {
+  background: rgb(12 13 15 / 0.74);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+}
+
+.active[data-style='pill'] {
+  margin: 0 0.08em;
+  padding: 0.06em 0.38em;
+  border-radius: 999px;
+  color: #fff;
+}
+
+.intro {
+  position: absolute;
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 82%;
+  background: rgb(12 13 15 / 0.78);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+.introBar {
+  border-radius: 999px;
+  flex: none;
+}
+
+.introText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.introTitle {
+  color: #fff;
+  font-family: Montserrat, sans-serif;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.introSubtitle {
+  color: rgb(255 255 255 / 0.78);
+  font-family: Montserrat, sans-serif;
+  font-weight: 800;
+  line-height: 1.25;
+}

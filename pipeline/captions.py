@@ -7,7 +7,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from cache import digest, files_digest, frames_dir
+from cache import CACHE_DIR, digest, files_digest, frames_dir
 from montage import frame_seconds
 from tools import PIPELINE_DIR, fail, log, status
 
@@ -37,7 +37,19 @@ def code_digest():
 class CaptionPieces:
     """One folder of PNG frames per montage chunk, cached between runs."""
 
-    def __init__(self, words, info, duration, chunks, work, font_scale):
+    def __init__(
+        self,
+        words,
+        info,
+        duration,
+        chunks,
+        work,
+        font_scale,
+        style="pill",
+        position=0.08,
+        accent_color="#4F46E5",
+        keyword_color="#FCD34D",
+    ):
         self.fps = min(1 / frame_seconds(info["fps"]), CAPTION_FPS_MAX)
         self.props = {
             "words": words,
@@ -46,7 +58,14 @@ class CaptionPieces:
             "fps": self.fps,
             "durationInSeconds": duration,
             "fontScale": font_scale,
+            "style": style,
+            "accentColor": accent_color,
+            "keywordColor": keyword_color,
         }
+        strip_height = max(2, round(info["height"] * 0.3 / 2) * 2)
+        safe_bottom = round(info["height"] * 0.03)
+        bottom_px = round(info["height"] * position)
+        self.overlay_y = max(0, min(info["height"] - strip_height, info["height"] - bottom_px - strip_height + safe_bottom))
         self.work = work
         self.root = frames_dir(digest("captions", self.props, code_digest()))
         total = max(1, math.ceil(duration * self.fps))
@@ -129,3 +148,56 @@ class CaptionPieces:
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
+
+
+INTRO_SECONDS = 3.5
+
+
+def render_intro(title, subtitle, info, duration, work, accent_color="#4F46E5"):
+    clean_title = title.strip()
+    if not clean_title:
+        return None
+    intro_seconds = min(INTRO_SECONDS, max(0.5, duration))
+    fps = min(1 / frame_seconds(info["fps"]), CAPTION_FPS_MAX)
+    props = {
+        "title": clean_title,
+        "subtitle": subtitle.strip(),
+        "videoWidth": info["width"],
+        "videoHeight": info["height"],
+        "fps": fps,
+        "durationInSeconds": intro_seconds,
+        "accentColor": accent_color,
+    }
+    key = digest("intro", props, code_digest())
+    root = CACHE_DIR / "intro" / key
+    piece_dir = root / "frames"
+    if not piece_dir.is_dir():
+        root.mkdir(parents=True, exist_ok=True)
+        total = max(1, math.ceil(intro_seconds * fps))
+        props_path = work / "intro.json"
+        plan_path = work / "intro-plan.json"
+        props_path.write_text(json.dumps(props, ensure_ascii=False), encoding="utf-8")
+        plan_path.write_text(
+            json.dumps([{"index": 0, "from": 0, "to": total - 1, "dir": str(piece_dir)}]),
+            encoding="utf-8",
+        )
+        status("Рисую начальный титр")
+        proc = subprocess.run(
+            [
+                node_binary(),
+                str(CAPTIONS_SCRIPT),
+                "--composition",
+                "intro",
+                "--props",
+                str(props_path),
+                "--plan",
+                str(plan_path),
+            ],
+            cwd=str(EDITOR_DIR),
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            reason = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "ошибка Remotion"
+            raise RuntimeError(f"Начальный титр не нарисовался: {reason}")
+    return {"dir": piece_dir, "fps": fps}

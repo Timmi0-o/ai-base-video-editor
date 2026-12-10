@@ -3,9 +3,6 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  border-radius: 1.25rem;
-  background: var(--field-bg);
-  border: 1px solid var(--card-border);
   animation: rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
@@ -31,7 +28,7 @@
 }
 
 .elapsed {
-  color: var(--text-muted);
+  color: var(--app-text-muted);
   font-weight: 500;
 }
 
@@ -40,7 +37,7 @@
   position: relative;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--accent-soft);
+  background: var(--app-accent-soft);
 }
 
 .bar {
@@ -53,7 +50,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #6366f1, var(--accent));
+  background: var(--app-accent);
   transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -68,7 +65,7 @@
 }
 
 .progress[data-phase='done'] .fill {
-  background: var(--success);
+  background: var(--app-success);
 }
 
 .progress[data-phase='done'] .fill::after,
@@ -77,7 +74,7 @@
 }
 
 .progress[data-phase='error'] .fill {
-  background: var(--danger);
+  background: var(--app-danger);
 }
 
 .stages {
@@ -104,8 +101,8 @@
   width: 32px;
   height: 32px;
   border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--text-muted);
+  background: var(--app-accent-soft);
+  color: var(--app-text-muted);
   transition:
     background 0.3s ease,
     color 0.3s ease,
@@ -114,14 +111,13 @@
 
 .stage[data-state='pending'] .icon {
   background: transparent;
-  border: 1px dashed var(--field-border);
+  border: 1px dashed var(--app-border-strong);
   opacity: 0.7;
 }
 
 .stage[data-state='active'] .icon {
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 6px 18px rgb(79 70 229 / 0.35);
+  background: var(--app-accent);
+  color: var(--app-accent-contrast);
 }
 
 .stage[data-state='active'] .glyph {
@@ -129,12 +125,12 @@
 }
 
 .stage[data-state='done'] .icon {
-  color: var(--text-primary);
+  color: var(--app-text-primary);
 }
 
 .stage[data-state='error'] .icon {
   background: rgb(225 29 72 / 0.14);
-  color: var(--danger);
+  color: var(--app-danger);
 }
 
 .ring {
@@ -142,8 +138,8 @@
   inset: -4px;
   border-radius: 999px;
   border: 2px solid transparent;
-  border-top-color: var(--accent);
-  border-right-color: var(--accent);
+  border-top-color: var(--app-accent);
+  border-right-color: var(--app-accent);
   animation: spin 0.9s linear infinite;
 }
 
@@ -156,17 +152,17 @@
   width: 16px;
   height: 16px;
   border-radius: 999px;
-  border: 2px solid var(--field-bg);
+  border: 2px solid var(--panel);
   color: #fff;
   animation: pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .badge[data-kind='done'] {
-  background: var(--success);
+  background: var(--app-success);
 }
 
 .badge[data-kind='error'] {
-  background: var(--danger);
+  background: var(--app-danger);
 }
 
 .body {
@@ -185,26 +181,26 @@
 }
 
 .stage[data-state='pending'] .label {
-  color: var(--text-muted);
+  color: var(--app-text-muted);
 }
 
 .duration {
   align-self: center;
   flex: none;
-  color: var(--text-muted);
+  color: var(--app-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   animation: rise 0.3s ease both;
 }
 
 .message {
-  color: var(--text-secondary);
+  color: var(--app-text-secondary);
   font-size: 12px;
   animation: rise 0.3s ease both;
 }
 
 .stage[data-state='error'] .message {
-  color: var(--danger);
+  color: var(--app-danger);
 }
 
 .stageBar {

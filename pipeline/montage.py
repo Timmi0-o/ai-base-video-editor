@@ -42,10 +42,34 @@ def plan_chunks(segments):
     return chunks
 
 
+def output_dimensions(info, aspect):
+    if aspect == "9:16":
+        return 1080, 1920
+    return info["width"], info["height"]
+
+
+def aspect_crop_filter(src_w, src_h, out_w, out_h, crop_x):
+    if src_w == out_w and src_h == out_h:
+        return ""
+    target_ratio = out_w / out_h
+    src_ratio = src_w / src_h
+    if src_ratio > target_ratio:
+        crop_h = src_h // 2 * 2
+        crop_w = max(2, min(src_w, int(round(crop_h * target_ratio)) // 2 * 2))
+        slack = max(0, src_w - crop_w)
+        x = max(0, min(slack, round(((crop_x + 1.0) / 2.0) * slack)))
+        return f",crop={crop_w}:{crop_h}:{x}:0"
+    crop_w = src_w // 2 * 2
+    crop_h = max(2, min(src_h, int(round(crop_w / target_ratio)) // 2 * 2))
+    y = max(0, (src_h - crop_h) // 2)
+    return f",crop={crop_w}:{crop_h}:0:{y}"
+
+
 def zoom_filter(width, height):
-    crop_w = int(width / ZOOM_SCALE) // 2 * 2
-    crop_h = int(height / ZOOM_SCALE) // 2 * 2
-    return f",crop={crop_w}:{crop_h},scale={width}:{height}:flags=lanczos,setsar=1"
+    return (
+        f",crop=w='trunc(iw/{ZOOM_SCALE}/2)*2':h='trunc(ih/{ZOOM_SCALE}/2)*2'"
+        f":x='(in_w-out_w)/2':y='(in_h-out_h)/2',scale={width}:{height}:flags=lanczos,setsar=1"
+    )
 
 
 def scene_cuts(source, duration):
@@ -139,9 +163,22 @@ def drift_filter(width, height, expr, fps):
     )
 
 
-def chunk_graph(chunk, info, zoom, color, overlay_shift, drifts=None):
+def chunk_graph(
+    chunk,
+    info,
+    zoom,
+    color,
+    overlay_shift,
+    drifts=None,
+    overlay_y=None,
+    aspect="original",
+    crop_x=0.0,
+    has_intro=False,
+):
     rate = info["fps"]
     step = frame_seconds(rate)
+    out_w, out_h = output_dimensions(info, aspect)
+    base_crop = aspect_crop_filter(info["width"], info["height"], out_w, out_h, crop_x)
     parts = []
     for index, (start, end) in enumerate(chunk["segments"]):
         frames = round((end - start) / step)
@@ -150,14 +187,16 @@ def chunk_graph(chunk, info, zoom, color, overlay_shift, drifts=None):
         edge = min(AUDIO_EDGE, length / 3)
         expr = drifts[chunk["offset"] + index] if drifts is not None else ""
         if expr:
-            zoomed = drift_filter(info["width"], info["height"], expr, 1 / frame_seconds(rate))
+            framed = f"{base_crop}{drift_filter(out_w, out_h, expr, 1 / frame_seconds(rate))}"
         elif zoom and (chunk["offset"] + index) % 2:
-            zoomed = zoom_filter(info["width"], info["height"])
+            framed = f"{base_crop}{zoom_filter(out_w, out_h)}"
+        elif base_crop:
+            framed = f"{base_crop},scale={out_w}:{out_h}:flags=lanczos,setsar=1"
         else:
-            zoomed = ""
+            framed = ""
         parts.append(
             f"[0:v]trim=start={start:.4f}:end={end + step * 2:.4f},setpts=PTS-STARTPTS,fps={rate},"
-            f"tpad=stop_mode=clone:stop=2,trim=end_frame={frames}{zoomed},format=yuv420p[v{index}]"
+            f"tpad=stop_mode=clone:stop=2,trim=end_frame={frames}{framed},format=yuv420p[v{index}]"
         )
         parts.append(
             f"[0:a]atrim=start={start:.4f}:end={start + length:.4f},asetpts=PTS-STARTPTS,"
@@ -168,22 +207,47 @@ def chunk_graph(chunk, info, zoom, color, overlay_shift, drifts=None):
     joined = "".join(f"[v{index}][a{index}]" for index in range(len(chunk["segments"])))
     parts.append(f"{joined}concat=n={len(chunk['segments'])}:v=1:a=1[vraw][aout]")
     parts.append(f"[vraw]{color},format=yuv420p[vc]" if color else "[vraw]null[vc]")
-    if overlay_shift is None:
-        parts.append("[vc]null[vout]")
+    video_in = "vc"
+    next_input = 1
+    if overlay_shift is not None:
+        y_pos = "H-h" if overlay_y is None else str(overlay_y)
+        parts.append(f"[{next_input}:v]trim=start={overlay_shift:.6f},setpts=PTS-STARTPTS[ov]")
+        parts.append(f"[{video_in}][ov]overlay=0:{y_pos}:eof_action=pass:format=auto,format=yuv420p[vcap]")
+        video_in = "vcap"
+        next_input += 1
+    if has_intro:
+        parts.append(f"[{video_in}][{next_input}:v]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]")
     else:
-        parts.append(f"[1:v]trim=start={overlay_shift:.6f},setpts=PTS-STARTPTS[ov]")
-        parts.append("[vc][ov]overlay=0:H-h:eof_action=pass:format=auto,format=yuv420p[vout]")
+        parts.append(f"[{video_in}]null[vout]")
     return ";\n".join(parts)
 
 
-def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress, drifts=None):
+def render_chunk(
+    source,
+    chunk,
+    path,
+    info,
+    zoom,
+    color,
+    captions,
+    on_progress,
+    drifts=None,
+    aspect="original",
+    crop_x=0.0,
+    intro=None,
+):
     seek = max(0.0, chunk["segments"][0][0] - SEEK_MARGIN)
     span = chunk["segments"][-1][1] - seek + SEEK_MARGIN
     overlay = []
     shift = None
+    overlay_y = None
     if captions is not None:
         frames, shift = captions.overlay_for(chunk["index"])
-        overlay = ["-framerate", f"{captions.fps:.6f}", "-pattern_type", "glob", "-i", str(frames / "*.png")]
+        overlay_y = captions.overlay_y
+        overlay.extend(["-framerate", f"{captions.fps:.6f}", "-pattern_type", "glob", "-i", str(frames / "*.png")])
+    has_intro = intro is not None and chunk["index"] == 0
+    if has_intro:
+        overlay.extend(["-framerate", f"{intro['fps']:.6f}", "-pattern_type", "glob", "-i", str(intro["dir"] / "*.png")])
     run(
         [
             FFMPEG,
@@ -197,7 +261,7 @@ def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress, 
             str(source),
             *overlay,
             "-filter_complex",
-            chunk_graph(chunk, info, zoom, color, shift, drifts),
+            chunk_graph(chunk, info, zoom, color, shift, drifts, overlay_y, aspect, crop_x, has_intro),
             "-map",
             "[vout]",
             "-map",
@@ -222,7 +286,19 @@ def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress, 
     )
 
 
-def render_montage(source, chunks, work, info, zoom, color, captions, drifts=None):
+def render_montage(
+    source,
+    chunks,
+    work,
+    info,
+    zoom,
+    color,
+    captions,
+    drifts=None,
+    aspect="original",
+    crop_x=0.0,
+    intro=None,
+):
     folder = work / "chunks"
     folder.mkdir()
     total = len(chunks)
@@ -242,12 +318,25 @@ def render_montage(source, chunks, work, info, zoom, color, captions, drifts=Non
             captions.wait(index, lambda: report(index))
         status(f"Собираю фрагмент {index + 1} из {total}")
         path = folder / f"chunk_{index:03d}.mov"
-        render_chunk(source, chunk, path, info, zoom, color, captions, lambda fraction: report(index + fraction), drifts)
+        render_chunk(
+            source,
+            chunk,
+            path,
+            info,
+            zoom,
+            color,
+            captions,
+            lambda fraction: report(index + fraction),
+            drifts,
+            aspect,
+            crop_x,
+            intro,
+        )
         paths.append(path)
     return paths
 
 
-def join_chunks(paths, work, output, clean_audio, music, duration):
+def join_chunks(paths, work, output, clean_audio, music, duration, music_volume=0.16, audio_fade=True):
     listing = work / "chunks.txt"
     listing.write_text("".join("file '{}'\n".format(str(path).replace("'", "'\\''")) for path in paths), encoding="utf-8")
     inputs = ["-f", "concat", "-safe", "0", "-i", str(listing)]
@@ -255,7 +344,7 @@ def join_chunks(paths, work, output, clean_audio, music, duration):
     if music:
         music_index = 1
         inputs.extend(["-stream_loop", "-1", "-i", str(music)])
-    sound, audio_out = audio_graph("0:a", clean_audio, music_index, duration)
+    sound, audio_out = audio_graph("0:a", clean_audio, music_index, duration, music_volume, audio_fade)
     run(
         [
             FFMPEG,

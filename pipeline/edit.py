@@ -11,12 +11,13 @@ import tempfile
 from pathlib import Path
 
 from cache import digest, read_json, source_identity, write_json
-from captions import CaptionPieces
+from captions import CaptionPieces, render_intro
 from color import build_color_filter
 from keywords import mark_keywords
 from montage import (
     frame_seconds,
     join_chunks,
+    output_dimensions,
     plan_chunks,
     render_montage,
     scene_cuts,
@@ -30,6 +31,9 @@ PAD_PRE = 0.04
 PAD_POST = 0.06
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
 LOOKS = ("none", "clean", "film", "sunset", "warm", "cool", "fade", "vivid")
+CAPTION_STYLES = ("pill", "outline", "shadow")
+ASPECTS = ("original", "9:16")
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def probe(path):
@@ -233,6 +237,31 @@ def recognize(source, audio, language, limit):
     return words
 
 
+def subtract_ranges(segments, cuts):
+    if not cuts:
+        return segments
+    merged_cuts = []
+    for start, end in sorted((max(0.0, s - 0.02), e + 0.02) for s, e in cuts if e > s):
+        if merged_cuts and start <= merged_cuts[-1][1] + 0.06:
+            merged_cuts[-1][1] = max(merged_cuts[-1][1], end)
+        else:
+            merged_cuts.append([start, end])
+    kept = []
+    for seg_start, seg_end in segments:
+        cursor = seg_start
+        for cut_start, cut_end in merged_cuts:
+            if cut_end <= cursor:
+                continue
+            if cut_start >= seg_end:
+                break
+            if cut_start - cursor >= 0.25:
+                kept.append([cursor, cut_start])
+            cursor = max(cursor, cut_end)
+        if seg_end - cursor >= 0.25:
+            kept.append([cursor, seg_end])
+    return kept
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
@@ -240,16 +269,30 @@ def main():
     parser.add_argument("--min-silence", type=float)
     parser.add_argument("--no-captions", action="store_true")
     parser.add_argument("--caption-scale", type=float, default=1.0)
+    parser.add_argument("--caption-style", choices=CAPTION_STYLES, default="pill")
+    parser.add_argument("--caption-position", type=float, default=0.08)
+    parser.add_argument("--caption-accent", default="#4F46E5")
+    parser.add_argument("--caption-keyword", default="#FCD34D")
+    parser.add_argument("--aspect", choices=ASPECTS, default="original")
+    parser.add_argument("--crop-x", type=float, default=0.0)
+    parser.add_argument("--intro-title", default="")
+    parser.add_argument("--intro-subtitle", default="")
     parser.add_argument("--language", default="ru")
     parser.add_argument("--clean-audio", action="store_true")
+    parser.add_argument("--audio-fade", action="store_true")
     parser.add_argument("--auto-color", action="store_true")
     parser.add_argument("--zoom-cuts", action="store_true")
     parser.add_argument("--shot-zoom", action="store_true")
     parser.add_argument("--shot-zoom-min", type=float, default=2.0)
     parser.add_argument("--keywords", action="store_true")
+    parser.add_argument("--cut-fillers", action="store_true")
+    parser.add_argument("--transcript-file")
     parser.add_argument("--look", choices=LOOKS, default="none")
     parser.add_argument("--music")
+    parser.add_argument("--music-volume", type=float, default=0.16)
     parser.add_argument("--preview-seconds", type=float)
+    parser.add_argument("--clip-start", type=float)
+    parser.add_argument("--clip-end", type=float)
     args = parser.parse_args()
     start_log(sys.argv[1:])
 
@@ -261,6 +304,14 @@ def main():
         fail("Слишком странный порог паузы")
     if args.caption_scale < 0.6 or args.caption_scale > 1.8:
         fail("Слишком странный размер субтитров")
+    if args.caption_position < 0.04 or args.caption_position > 0.55:
+        fail("Слишком странная высота субтитров")
+    if not HEX_COLOR.match(args.caption_accent) or not HEX_COLOR.match(args.caption_keyword):
+        fail("Неверный цвет субтитров")
+    if args.music_volume < 0.02 or args.music_volume > 0.6:
+        fail("Слишком странная громкость музыки")
+    if args.crop_x < -1.0 or args.crop_x > 1.0:
+        fail("Слишком странный сдвиг кадра")
     if args.shot_zoom and (args.shot_zoom_min < 1 or args.shot_zoom_min > 8):
         fail("Слишком странный порог зума")
     music = Path(args.music) if args.music else None
@@ -282,8 +333,12 @@ def main():
             info["duration"] = limit
 
         need_words = not args.no_captions
+        transcript_path = Path(args.transcript_file) if args.transcript_file else None
+        if transcript_path and not transcript_path.is_file():
+            fail("Файл правок текста не найден")
+        need_whisper = (need_words or args.cut_fillers) and transcript_path is None
         audio = work / "audio.wav"
-        if need_words or args.min_silence is not None:
+        if need_whisper or args.min_silence is not None:
             status("Извлекаю звук")
             run(
                 [
@@ -313,35 +368,105 @@ def main():
                 fail("Не нашёл речь, которую можно оставить")
         else:
             segments = [[0.0, info["duration"]]]
+
+        raw_words = None
+        cut_ranges = []
+        if transcript_path is not None:
+            loaded = json.loads(transcript_path.read_text(encoding="utf-8"))
+            words_list = loaded.get("words", []) if isinstance(loaded, dict) else loaded
+            raw_words = [
+                word
+                for word in words_list
+                if isinstance(word, dict) and float(word.get("start", 0)) < info["duration"]
+            ]
+            for word in raw_words:
+                if word.get("deleted"):
+                    cut_ranges.append((float(word["start"]), min(info["duration"], float(word["end"]))))
+            raw_words = [word for word in raw_words if not word.get("deleted") and str(word.get("text", "")).strip()]
+        elif need_whisper:
+            stage("speech")
+            recognized = recognize(source, audio, args.language, limit)
+            if args.cut_fillers:
+                from transcribe import mark_fillers
+
+                tagged = mark_fillers(recognized)
+                for word in tagged:
+                    if word.get("filler"):
+                        cut_ranges.append((float(word["start"]), min(info["duration"], float(word["end"]))))
+                raw_words = [word for word in tagged if not word.get("filler")]
+            else:
+                raw_words = recognized
+
+        if cut_ranges:
+            segments = subtract_ranges(segments, cut_ranges)
+            if not segments:
+                fail("После вырезки текста не осталось видео")
+        if args.clip_start is not None or args.clip_end is not None:
+            clip_start = max(0.0, args.clip_start or 0.0)
+            clip_end = min(info["duration"], args.clip_end if args.clip_end is not None else info["duration"])
+            if clip_end - clip_start < 0.5:
+                fail("Слишком короткий диапазон клипа")
+            clipped = []
+            for start, end in segments:
+                left = max(start, clip_start)
+                right = min(end, clip_end)
+                if right - left >= 0.25:
+                    clipped.append([left, right])
+            if not clipped:
+                fail("В выбранном диапазоне клипа нет видео")
+            segments = clipped
         segments = snap_segments(segments, info["fps"])
 
         duration = sum(end - start for start, end in segments)
         chunks = plan_chunks(segments)
+        out_w, out_h = output_dimensions(info, args.aspect)
+        out_info = {**info, "width": out_w, "height": out_h}
         if need_words:
-            stage("speech")
-            words = map_words(recognize(source, audio, args.language, limit), segments)
+            words = map_words(raw_words or [], segments)
             if not words:
                 fail("Речь не распозналась, субтитры не из чего собрать")
             if args.keywords:
                 stage("keywords")
                 words = mark_keywords(words)
-            captions = CaptionPieces(words, info, duration, chunks, work, args.caption_scale)
+            captions = CaptionPieces(
+                words,
+                out_info,
+                duration,
+                chunks,
+                work,
+                args.caption_scale,
+                args.caption_style,
+                args.caption_position,
+                args.caption_accent,
+                args.caption_keyword,
+            )
             captions.start()
         if args.auto_color or args.look != "none":
             stage("color")
         color = build_color_filter(source, segments, work, args.auto_color, args.look)
         stage("montage")
+        intro = render_intro(args.intro_title, args.intro_subtitle, out_info, duration, work, args.caption_accent)
         drifts = None
         if args.shot_zoom:
             cuts = scene_cuts(source, info["duration"])
             fps = 1 / frame_seconds(info["fps"])
             drifts = [segment_zoom_expr(start, end, cuts, fps, args.shot_zoom_min) for start, end in segments]
         paths = render_montage(
-            source, chunks, work, info, args.zoom_cuts and not args.shot_zoom, color, captions, drifts
+            source,
+            chunks,
+            work,
+            info,
+            args.zoom_cuts and not args.shot_zoom,
+            color,
+            captions,
+            drifts,
+            args.aspect,
+            args.crop_x,
+            intro,
         )
         stage("final")
-        status("Свожу звук" if args.clean_audio or music else "Склеиваю ролик")
-        join_chunks(paths, work, output, args.clean_audio, music, duration)
+        status("Свожу звук" if args.clean_audio or music or args.audio_fade else "Склеиваю ролик")
+        join_chunks(paths, work, output, args.clean_audio, music, duration, args.music_volume, args.audio_fade)
         status("Готово")
     except RuntimeError as error:
         fail(str(error))

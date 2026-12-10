@@ -1,4 +1,6 @@
 export type ICutLook = 'none' | 'clean' | 'film' | 'sunset' | 'warm' | 'cool' | 'fade' | 'vivid'
+export type ICaptionStyle = 'pill' | 'outline' | 'shadow'
+export type ICutAspect = 'original' | '9:16'
 
 export interface ICutEnhancements {
   cleanAudio: boolean
@@ -7,8 +9,20 @@ export interface ICutEnhancements {
   shotZoom: boolean
   shotZoomMinSeconds: number
   keywords: boolean
+  cutFillers: boolean
   look: ICutLook
   musicPath: string | null
+  musicVolume: number
+  audioFade: boolean
+}
+
+export interface ITranscriptWord {
+  id: number
+  text: string
+  start: number
+  end: number
+  filler?: boolean
+  deleted?: boolean
 }
 
 export interface ICutRequest {
@@ -18,9 +32,38 @@ export interface ICutRequest {
   minSilenceSeconds: number
   captions: boolean
   captionScale: number
+  captionStyle: ICaptionStyle
+  captionPosition: number
+  captionAccentColor: string
+  captionKeywordColor: string
+  aspect: ICutAspect
+  cropX: number
+  introTitle: string
+  introSubtitle: string
   language: 'ru' | 'en' | 'auto'
   enhancements: ICutEnhancements
   previewSeconds: number | null
+  clipStart?: number | null
+  clipEnd?: number | null
+  transcriptWords?: ITranscriptWord[] | null
+}
+
+export interface IYouTubeChapter {
+  time: number
+  title: string
+}
+
+export interface IClipSuggestion {
+  title: string
+  reason: string
+  start: number
+  end: number
+}
+
+export interface IVideoInsights {
+  description: string
+  chapters: IYouTubeChapter[]
+  clips: IClipSuggestion[]
 }
 
 export type ICutStage = 'prepare' | 'silence' | 'speech' | 'keywords' | 'color' | 'montage' | 'final'
@@ -29,4 +72,17 @@ export interface ICutProgress {
   message: string
   stage: ICutStage | null
   fraction: number | null
+}
+
+export interface IVideoInfo {
+  exists: boolean
+  duration: number | null
+  width: number | null
+  height: number | null
+  thumbnailPath: string | null
+}
+
+export interface ISilenceAnalysis {
+  duration: number
+  silences: [number, number][]
 }

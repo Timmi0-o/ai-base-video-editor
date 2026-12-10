@@ -1,3 +1,5 @@
+import type { ICaptionStyle } from '../shared/i-cut'
+
 export interface ICaptionWord {
   text: string
   start: number
@@ -12,4 +14,17 @@ export interface ICaptionsProps extends Record<string, unknown> {
   fps: number
   durationInSeconds: number
   fontScale: number
+  style: ICaptionStyle
+  accentColor: string
+  keywordColor: string
+}
+
+export interface IIntroProps extends Record<string, unknown> {
+  title: string
+  subtitle: string
+  videoWidth: number
+  videoHeight: number
+  fps: number
+  durationInSeconds: number
+  accentColor: string
 }
