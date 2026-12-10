@@ -26,7 +26,9 @@ protocol.registerSchemesAsPrivileged([
 
 const languages = new Set(['ru', 'en', 'auto'])
 const looks = new Set(['none', 'clean', 'film', 'sunset', 'warm', 'cool', 'fade', 'vivid'])
-const captionStyles = new Set(['pill', 'outline', 'shadow'])
+const captionStyles = new Set(['pill', 'outline', 'shadow', 'caps', 'karaoke', 'neon'])
+const captionLayouts = new Set(['line', 'reveal', 'word'])
+const captionAnimations = new Set(['rise', 'fade', 'zoom', 'bounce', 'slide', 'none'])
 const aspects = new Set(['original', '9:16'])
 const hexColorPattern = /^#[0-9a-fA-F]{6}$/
 const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'color', 'montage', 'final']
@@ -252,6 +254,8 @@ function isCutRequest(value: unknown): value is ICutRequest {
   const clipEnd = field(value, 'clipEnd')
   const captionScale = field(value, 'captionScale')
   const captionStyle = field(value, 'captionStyle')
+  const captionLayout = field(value, 'captionLayout')
+  const captionAnimation = field(value, 'captionAnimation')
   const captionPosition = field(value, 'captionPosition')
   const captionAccentColor = field(value, 'captionAccentColor')
   const captionActiveTextColor = field(value, 'captionActiveTextColor')
@@ -272,6 +276,10 @@ function isCutRequest(value: unknown): value is ICutRequest {
     captionScale <= 1.8 &&
     typeof captionStyle === 'string' &&
     captionStyles.has(captionStyle) &&
+    typeof captionLayout === 'string' &&
+    captionLayouts.has(captionLayout) &&
+    typeof captionAnimation === 'string' &&
+    captionAnimations.has(captionAnimation) &&
     typeof captionPosition === 'number' &&
     captionPosition >= 0.04 &&
     captionPosition <= 0.55 &&
@@ -371,6 +379,10 @@ function runCut(request: ICutRequest): Promise<void> {
               String(request.captionScale),
               '--caption-style',
               request.captionStyle,
+              '--caption-layout',
+              request.captionLayout,
+              '--caption-animation',
+              request.captionAnimation,
               '--caption-position',
               String(request.captionPosition),
               '--caption-accent',

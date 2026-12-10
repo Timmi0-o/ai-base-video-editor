@@ -192,6 +192,8 @@ export function VideoStage({
             captions={settings.captions}
             scale={settings.captionScale}
             style={settings.captionStyle}
+            layout={settings.captionLayout}
+            animation={settings.captionAnimation}
             position={settings.captionPosition}
             accentColor={settings.captionAccentColor}
             activeTextColor={settings.captionActiveTextColor}

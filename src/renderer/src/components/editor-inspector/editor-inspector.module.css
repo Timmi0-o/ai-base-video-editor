@@ -76,6 +76,12 @@
   gap: 8px;
 }
 
+.styleTiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .tile {
   display: flex;
   flex-direction: column;
@@ -154,6 +160,25 @@
   text-shadow:
     0 2px 10px rgb(0 0 0 / 0.95),
     0 1px 3px rgb(0 0 0 / 0.95);
+}
+
+.styleSample[data-style='caps'] {
+  -webkit-text-stroke: 2.5px rgb(0 0 0 / 0.92);
+  paint-order: stroke fill;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.styleSample[data-style='karaoke'] {
+  text-shadow:
+    0 2px 10px rgb(0 0 0 / 0.95),
+    0 1px 3px rgb(0 0 0 / 0.95);
+}
+
+.styleSample[data-style='neon'] {
+  text-shadow:
+    0 0 6px currentColor,
+    0 0 14px currentColor;
 }
 
 .field {

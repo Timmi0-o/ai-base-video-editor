@@ -67,3 +67,17 @@ export function buildCaptionLines(
     return { start: group[0].start, end: Math.max(end, last.end), ...layoutLine(group, fontSize) }
   })
 }
+
+export function splitCaptionWords(lines: ICaptionLine[]): ICaptionLine[] {
+  return lines.flatMap((line) =>
+    line.boxes.map((box, index) => {
+      const next = line.boxes[index + 1]
+      return {
+        start: box.word.start,
+        end: next ? next.word.start : line.end,
+        width: box.width,
+        boxes: [{ ...box, left: 0 }]
+      }
+    })
+  )
+}

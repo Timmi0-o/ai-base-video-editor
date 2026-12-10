@@ -1,7 +1,6 @@
 .caption {
   position: absolute;
   left: 50%;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   max-width: 92%;
@@ -13,6 +12,32 @@
   line-height: 1.2;
   white-space: nowrap;
   pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.caption[data-layout='line'][data-animation='rise'],
+.caption[data-layout='word'][data-animation='rise'] {
+  animation: caption-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.caption[data-layout='line'][data-animation='fade'],
+.caption[data-layout='word'][data-animation='fade'] {
+  animation: caption-fade 0.32s ease both;
+}
+
+.caption[data-layout='line'][data-animation='zoom'],
+.caption[data-layout='word'][data-animation='zoom'] {
+  animation: caption-zoom 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.caption[data-layout='line'][data-animation='bounce'],
+.caption[data-layout='word'][data-animation='bounce'] {
+  animation: caption-bounce 0.48s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.caption[data-layout='line'][data-animation='slide'],
+.caption[data-layout='word'][data-animation='slide'] {
+  animation: caption-slide 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .thumb {
@@ -29,7 +54,32 @@
 .captionWord {
   position: relative;
   z-index: 1;
-  transition: color 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  display: inline-block;
+  transform-origin: 50% 60%;
+  transition:
+    color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.captionWord[data-animation='rise'] {
+  animation: word-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.captionWord[data-animation='fade'] {
+  animation: word-fade 0.28s ease both;
+}
+
+.captionWord[data-animation='zoom'] {
+  animation: word-zoom 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.captionWord[data-animation='bounce'] {
+  animation: word-bounce 0.42s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.captionWord[data-animation='slide'] {
+  animation: word-slide 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .caption[data-style='pill'] {
@@ -88,9 +138,127 @@
   line-height: 1.25;
 }
 
+@keyframes caption-rise {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(0.55em) scale(0.9);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes caption-fade {
+  from {
+    opacity: 0;
+    transform: translateX(-50%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes caption-zoom {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.35);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes caption-bounce {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+@keyframes caption-slide {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-50% - 0.9em));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes word-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.45em) scale(0.9);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes word-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes word-zoom {
+  from {
+    opacity: 0;
+    transform: scale(1.35);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes word-bounce {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes word-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-0.7em);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .thumb,
-  .captionWord {
+  .captionWord,
+  .caption {
     transition: none !important;
+    animation: none !important;
   }
 }

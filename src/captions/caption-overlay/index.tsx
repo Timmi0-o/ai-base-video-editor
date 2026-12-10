@@ -10,13 +10,20 @@ import {
   useCurrentFrame,
   useVideoConfig
 } from 'remotion'
-import { buildCaptionLines, CAPTION_FONT, CAPTION_WEIGHT, type ICaptionLine } from '../caption-lines'
+import { buildCaptionLines, CAPTION_FONT, CAPTION_WEIGHT, splitCaptionWords, type ICaptionLine } from '../caption-lines'
+import {
+  captionActiveScale,
+  captionFontSize,
+  captionStroke,
+  captionText,
+  captionUpcomingOpacity,
+  captionWordPaint
+} from '../caption-paint'
 import type { ICaptionsProps } from '../i-captions'
+import { enterMotion, motionTransform, withExit } from './caption-motion'
 
 const INDICATOR_SPRING = { damping: 13, stiffness: 210, mass: 0.7 }
 const POP_SPRING = { damping: 9, stiffness: 260, mass: 0.6 }
-const ENTER_SPRING = { damping: 15, stiffness: 170, mass: 0.8 }
-const EXIT_SECONDS = 0.14
 const DEFAULT_ACCENT = '#4F46E5'
 const DEFAULT_TEXT = '#FFFFFF'
 const DEFAULT_KEYWORD = '#FCD34D'
@@ -51,6 +58,8 @@ export function CaptionOverlay({
   videoHeight,
   fontScale,
   style = 'pill',
+  layout = 'line',
+  animation = 'rise',
   accentColor = DEFAULT_ACCENT,
   activeTextColor = DEFAULT_TEXT,
   textColor = DEFAULT_TEXT,
@@ -60,16 +69,18 @@ export function CaptionOverlay({
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
   const base = Math.min(videoWidth, videoHeight)
-  const fontSize = Math.round(base * 0.046 * fontScale)
+  const fontSize = captionFontSize(base, fontScale, layout)
   const padX = fontSize * 0.42
   const padY = fontSize * 0.24
   const inset = Math.max(4, fontSize * 0.1)
   const safeBottom = Math.round(videoHeight * 0.03)
+  const colors = { accent: accentColor, activeText: activeTextColor, text: textColor, keyword: keywordColor }
 
-  const lines = useMemo(
-    () => (ready ? buildCaptionLines(words, fontSize, Math.min(videoWidth * 0.82, fontSize * 26)) : []),
-    [ready, words, fontSize, videoWidth]
-  )
+  const lines = useMemo(() => {
+    if (!ready) return []
+    const grouped = buildCaptionLines(words, fontSize, Math.min(videoWidth * 0.82, fontSize * 26))
+    return layout === 'word' ? splitCaptionWords(grouped) : grouped
+  }, [ready, words, fontSize, videoWidth, layout])
 
   const time = frame / fps
   const line = lines.find((item) => item.start <= time && time < item.end)
@@ -82,16 +93,13 @@ export function CaptionOverlay({
   const thumbHeight = lineHeight + padY * 2 - inset * 2
   const trackWidth = line.width + padX * 2 + inset * 2
   const trackHeight = lineHeight + padY * 2
+  const isPill = style === 'pill'
+  const strokeWidth = captionStroke(style, fontSize)
+  const isOutlineStroke = strokeWidth > 0
+  const upcomingOpacity = captionUpcomingOpacity(style)
 
-  const enter = spring({ frame: frame - line.start * fps, fps, config: ENTER_SPRING })
-  const exit = interpolate(time, [line.end - EXIT_SECONDS, line.end], [0, 1], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp'
-  })
-  const lineOpacity = Math.min(interpolate(enter, [0, 0.6], [0, 1], { extrapolateRight: 'clamp' }), 1 - exit)
-  const lineShift = interpolate(enter, [0, 1], [fontSize * 0.55, 0]) - exit * fontSize * 0.3
-  const lineScale = interpolate(enter, [0, 1], [0.9, 1]) - exit * 0.04
-  const lineBlur = Math.max(0, interpolate(enter, [0, 1], [10, 0])) + exit * 6
+  const lineEnter = enterMotion(animation, frame, line.start, fps)
+  const motion = layout === 'reveal' ? withExit(STILL_WORD, time, line.end) : withExit(lineEnter, time, line.end)
 
   const move = spring({ frame: frame - box.word.start * fps, fps, config: INDICATOR_SPRING })
   const fromLeft = previous ? previous.left : box.left
@@ -101,11 +109,7 @@ export function CaptionOverlay({
   const stretch = 1 + Math.sin(Math.min(1, move) * Math.PI) * 0.08
   const thumbOpacity = previous ? 1 : interpolate(move, [0, 0.5], [0, 1], { extrapolateRight: 'clamp' })
   const pop = spring({ frame: frame - box.word.start * fps, fps, config: POP_SPRING })
-  const popScale = interpolate(pop, [0, 1], [style === 'pill' ? 0.92 : 1.12, 1])
-
-  const isPill = style === 'pill'
-  const isOutline = style === 'outline'
-  const strokeWidth = Math.max(3, Math.round(fontSize * 0.14))
+  const popScale = interpolate(pop, [0, 1], [isPill ? 0.92 : 1.12, 1])
 
   return (
     <AbsoluteFill style={{ justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -118,9 +122,9 @@ export function CaptionOverlay({
           borderRadius: isPill ? trackHeight / 2 : 0,
           background: isPill ? 'rgba(12, 13, 15, 0.74)' : 'transparent',
           boxShadow: isPill ? '0 10px 30px rgba(0, 0, 0, 0.35)' : undefined,
-          opacity: lineOpacity,
-          transform: `translateY(${lineShift}px) scale(${lineScale})`,
-          filter: lineBlur > 0.05 ? `blur(${lineBlur}px)` : undefined
+          opacity: motion.opacity,
+          transform: motionTransform(motion, fontSize),
+          filter: motion.blur > 0.05 ? `blur(${motion.blur}px)` : undefined
         }}
       >
         {isPill ? (
@@ -141,21 +145,19 @@ export function CaptionOverlay({
         ) : null}
         {line.boxes.map((item, index) => {
           const isCurrent = index === current
-          const wordColor = isCurrent
-            ? isPill
-              ? activeTextColor
-              : accentColor
-            : item.word.emphasis
-              ? keywordColor
-              : textColor
-
-          const textShadow = isOutline
-            ? '0 4px 14px rgba(0, 0, 0, 0.72)'
-            : style === 'shadow'
-              ? isCurrent
-                ? `0 0 24px ${accentColor}99, 0 4px 18px rgba(0, 0, 0, 0.92), 0 1px 4px rgba(0, 0, 0, 0.95)`
-                : '0 4px 18px rgba(0, 0, 0, 0.92), 0 1px 4px rgba(0, 0, 0, 0.95)'
-              : undefined
+          const spoken = item.word.start <= time
+          const upcoming = layout === 'reveal' ? !spoken : index > current
+          const paint = captionWordPaint(
+            style,
+            { isCurrent, spoken, emphasis: Boolean(item.word.emphasis) },
+            colors,
+            fontSize
+          )
+          const wordMotion =
+            layout === 'reveal' ? withExit(enterMotion(animation, frame, item.word.start, fps), time, line.end) : STILL_WORD
+          const currentScale = isCurrent ? popScale * captionActiveScale(style) : 1
+          const opacity =
+            layout === 'reveal' ? wordMotion.opacity : upcoming ? upcomingOpacity : 1
 
           return (
             <span
@@ -170,16 +172,21 @@ export function CaptionOverlay({
                 fontWeight: CAPTION_WEIGHT,
                 fontSize,
                 whiteSpace: 'pre',
-                color: wordColor,
-                WebkitTextStroke: isOutline ? `${strokeWidth}px rgba(0, 0, 0, 0.92)` : undefined,
-                paintOrder: isOutline ? 'stroke fill' : undefined,
-                textShadow,
-                opacity: index > current ? 0.86 : 1,
-                transform: isCurrent ? `scale(${popScale})` : undefined,
+                color: paint.color,
+                WebkitTextStroke: isOutlineStroke ? `${strokeWidth}px rgba(0, 0, 0, 0.92)` : undefined,
+                paintOrder: isOutlineStroke ? 'stroke fill' : undefined,
+                textShadow: paint.textShadow,
+                opacity,
+                transform:
+                  layout === 'reveal'
+                    ? motionTransform(wordMotion, fontSize, currentScale)
+                    : isCurrent
+                      ? `scale(${currentScale})`
+                      : undefined,
                 transformOrigin: '50% 60%'
               }}
             >
-              {item.word.text}
+              {captionText(item.word.text, style)}
             </span>
           )
         })}
@@ -187,3 +194,5 @@ export function CaptionOverlay({
     </AbsoluteFill>
   )
 }
+
+const STILL_WORD = { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }

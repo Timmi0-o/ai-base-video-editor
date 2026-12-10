@@ -1,4 +1,4 @@
-import type { ICaptionStyle } from '../shared/i-cut'
+import type { ICaptionAnimation, ICaptionLayout, ICaptionStyle } from '../shared/i-cut'
 
 export interface ICaptionWord {
   text: string
@@ -15,6 +15,8 @@ export interface ICaptionsProps extends Record<string, unknown> {
   durationInSeconds: number
   fontScale: number
   style: ICaptionStyle
+  layout: ICaptionLayout
+  animation: ICaptionAnimation
   accentColor: string
   activeTextColor: string
   textColor: string

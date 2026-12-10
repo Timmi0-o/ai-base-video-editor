@@ -72,3 +72,16 @@ export function activeWordIndex(line: ILiveCaptionLine, time: number): number {
   })
   return index
 }
+
+export function splitLiveCaptionWords(lines: ILiveCaptionLine[]): ILiveCaptionLine[] {
+  return lines.flatMap((line) =>
+    line.words.map((word, index) => {
+      const next = line.words[index + 1]
+      return {
+        start: word.start,
+        end: next ? next.start : line.end,
+        words: [word]
+      }
+    })
+  )
+}

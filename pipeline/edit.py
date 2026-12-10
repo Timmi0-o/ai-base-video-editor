@@ -31,7 +31,9 @@ PAD_PRE = 0.04
 PAD_POST = 0.06
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
 LOOKS = ("none", "clean", "film", "sunset", "warm", "cool", "fade", "vivid")
-CAPTION_STYLES = ("pill", "outline", "shadow")
+CAPTION_STYLES = ("pill", "outline", "shadow", "caps", "karaoke", "neon")
+CAPTION_LAYOUTS = ("line", "reveal", "word")
+CAPTION_ANIMATIONS = ("rise", "fade", "zoom", "bounce", "slide", "none")
 ASPECTS = ("original", "9:16")
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -270,6 +272,8 @@ def main():
     parser.add_argument("--no-captions", action="store_true")
     parser.add_argument("--caption-scale", type=float, default=1.0)
     parser.add_argument("--caption-style", choices=CAPTION_STYLES, default="pill")
+    parser.add_argument("--caption-layout", choices=CAPTION_LAYOUTS, default="line")
+    parser.add_argument("--caption-animation", choices=CAPTION_ANIMATIONS, default="rise")
     parser.add_argument("--caption-position", type=float, default=0.08)
     parser.add_argument("--caption-accent", default="#4F46E5")
     parser.add_argument("--caption-active-text", default="#FFFFFF")
@@ -444,6 +448,8 @@ def main():
                 args.caption_active_text,
                 args.caption_text,
                 args.caption_keyword,
+                args.caption_layout,
+                args.caption_animation,
             )
             captions.start()
         if args.auto_color or args.look != "none":

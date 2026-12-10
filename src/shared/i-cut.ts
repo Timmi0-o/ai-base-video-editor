@@ -1,5 +1,7 @@
 export type ICutLook = 'none' | 'clean' | 'film' | 'sunset' | 'warm' | 'cool' | 'fade' | 'vivid'
-export type ICaptionStyle = 'pill' | 'outline' | 'shadow'
+export type ICaptionStyle = 'pill' | 'outline' | 'shadow' | 'caps' | 'karaoke' | 'neon'
+export type ICaptionLayout = 'line' | 'reveal' | 'word'
+export type ICaptionAnimation = 'rise' | 'fade' | 'zoom' | 'bounce' | 'slide' | 'none'
 export type ICutAspect = 'original' | '9:16'
 
 export interface ICutEnhancements {
@@ -33,6 +35,8 @@ export interface ICutRequest {
   captions: boolean
   captionScale: number
   captionStyle: ICaptionStyle
+  captionLayout: ICaptionLayout
+  captionAnimation: ICaptionAnimation
   captionPosition: number
   captionAccentColor: string
   captionActiveTextColor: string

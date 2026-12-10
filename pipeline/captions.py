@@ -51,6 +51,8 @@ class CaptionPieces:
         active_text_color="#FFFFFF",
         text_color="#FFFFFF",
         keyword_color="#FCD34D",
+        layout="line",
+        animation="rise",
     ):
         self.fps = min(1 / frame_seconds(info["fps"]), CAPTION_FPS_MAX)
         self.props = {
@@ -61,6 +63,8 @@ class CaptionPieces:
             "durationInSeconds": duration,
             "fontScale": font_scale,
             "style": style,
+            "layout": layout,
+            "animation": animation,
             "accentColor": accent_color,
             "activeTextColor": active_text_color,
             "textColor": text_color,

@@ -15,6 +15,8 @@ export const DEFAULT_EDITOR_SETTINGS: IEditorSettings = {
   captions: true,
   captionScale: 1,
   captionStyle: 'pill',
+  captionLayout: 'line',
+  captionAnimation: 'rise',
   captionPosition: 0.08,
   captionAccentColor: '#4F46E5',
   captionActiveTextColor: '#FFFFFF',

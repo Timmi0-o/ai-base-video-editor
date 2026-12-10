@@ -1,4 +1,10 @@
-import type { ICaptionStyle, ICutAspect, ICutEnhancements } from '../../../shared/i-cut'
+import type {
+  ICaptionAnimation,
+  ICaptionLayout,
+  ICaptionStyle,
+  ICutAspect,
+  ICutEnhancements
+} from '../../../shared/i-cut'
 
 export interface ICutPresetSettings {
   cutSilence: boolean
@@ -6,6 +12,8 @@ export interface ICutPresetSettings {
   captions: boolean
   captionScale: number
   captionStyle: ICaptionStyle
+  captionLayout: ICaptionLayout
+  captionAnimation: ICaptionAnimation
   captionPosition: number
   captionAccentColor: string
   captionActiveTextColor: string
@@ -37,6 +45,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captions: true,
       captionScale: 1,
       captionStyle: 'pill',
+      captionLayout: 'line',
+      captionAnimation: 'rise',
       captionPosition: 0.08,
       captionAccentColor: '#4F46E5',
       captionActiveTextColor: '#FFFFFF',
@@ -68,7 +78,9 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       minSilenceSeconds: 0.4,
       captions: true,
       captionScale: 1.1,
-      captionStyle: 'outline',
+      captionStyle: 'caps',
+      captionLayout: 'word',
+      captionAnimation: 'bounce',
       captionPosition: 0.24,
       captionAccentColor: '#FACC15',
       captionActiveTextColor: '#FFFFFF',
@@ -101,6 +113,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captions: false,
       captionScale: 1,
       captionStyle: 'pill',
+      captionLayout: 'line',
+      captionAnimation: 'rise',
       captionPosition: 0.08,
       captionAccentColor: '#4F46E5',
       captionActiveTextColor: '#FFFFFF',

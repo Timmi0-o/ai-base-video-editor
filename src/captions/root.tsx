@@ -15,6 +15,8 @@ const defaultProps: ICaptionsProps = {
   durationInSeconds: 3,
   fontScale: 1,
   style: 'pill',
+  layout: 'line',
+  animation: 'rise',
   accentColor: '#4F46E5',
   activeTextColor: '#FFFFFF',
   textColor: '#FFFFFF',

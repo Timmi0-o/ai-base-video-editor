@@ -1,5 +1,5 @@
-import { Slider } from '@timmi0-o/frontend-core/ui-kit'
-import type { ICaptionStyle } from '../../../../shared/i-cut'
+import { Select, Slider } from '@timmi0-o/frontend-core/ui-kit'
+import type { ICaptionAnimation, ICaptionLayout, ICaptionStyle } from '../../../../shared/i-cut'
 import { ColorSwatches } from '@/components/color-swatches'
 import { SettingSwitch } from '@/components/setting-switch'
 import { sliderNumber } from '@/utils/slider-number'
@@ -9,7 +9,25 @@ import type { IInspectorTabProps } from './types'
 const captionStyles: { value: ICaptionStyle; label: string }[] = [
   { value: 'pill', label: 'Плашка' },
   { value: 'outline', label: 'Обводка' },
-  { value: 'shadow', label: 'Тень' }
+  { value: 'shadow', label: 'Тень' },
+  { value: 'caps', label: 'Капс' },
+  { value: 'karaoke', label: 'Караоке' },
+  { value: 'neon', label: 'Неон' }
+]
+
+const captionLayouts: { value: ICaptionLayout; label: string }[] = [
+  { value: 'line', label: 'Целой строкой' },
+  { value: 'reveal', label: 'Слова по очереди' },
+  { value: 'word', label: 'Одно слово' }
+]
+
+const captionAnimations: { value: ICaptionAnimation; label: string }[] = [
+  { value: 'rise', label: 'Подъём' },
+  { value: 'fade', label: 'Проявление' },
+  { value: 'zoom', label: 'Приближение' },
+  { value: 'bounce', label: 'Прыжок' },
+  { value: 'slide', label: 'Сдвиг' },
+  { value: 'none', label: 'Без анимации' }
 ]
 
 const accentPresets = ['#4F46E5', '#FACC15', '#10B981', '#F43F5E', '#38BDF8', '#FFFFFF']
@@ -32,7 +50,7 @@ export function CaptionsTab({ settings, onChange, onEnhancementsChange }: IInspe
         <>
           <section className={styles.section}>
             <h3 className={styles.sectionTitle}>Стиль</h3>
-            <div className={styles.tiles} role="radiogroup" aria-label="Стиль субтитров">
+            <div className={styles.styleTiles} role="radiogroup" aria-label="Стиль субтитров">
               {captionStyles.map((option) => (
                 <button
                   key={option.value}
@@ -62,6 +80,24 @@ export function CaptionsTab({ settings, onChange, onEnhancementsChange }: IInspe
                 </button>
               ))}
             </div>
+            <Select
+              label="Появление текста"
+              options={captionLayouts}
+              value={settings.captionLayout}
+              onChange={(next) => {
+                const layout = captionLayouts.find((item) => item.value === next)
+                if (layout) onChange({ captionLayout: layout.value })
+              }}
+            />
+            <Select
+              label="Анимация смены"
+              options={captionAnimations}
+              value={settings.captionAnimation}
+              onChange={(next) => {
+                const animation = captionAnimations.find((item) => item.value === next)
+                if (animation) onChange({ captionAnimation: animation.value })
+              }}
+            />
             <Slider
               label="Размер"
               min={0.7}

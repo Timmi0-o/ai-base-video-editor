@@ -1,6 +1,14 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ICaptionStyle, ITranscriptWord } from '../../../../shared/i-cut'
-import { activeWordIndex, buildLiveCaptionLines, captionLineAt } from './live-caption'
+import type { ICaptionAnimation, ICaptionLayout, ICaptionStyle, ITranscriptWord } from '../../../../shared/i-cut'
+import {
+  captionActiveScale,
+  captionFontSize,
+  captionStroke,
+  captionText,
+  captionUpcomingOpacity,
+  captionWordPaint
+} from '../../../../captions/caption-paint'
+import { activeWordIndex, buildLiveCaptionLines, captionLineAt, splitLiveCaptionWords } from './live-caption'
 import styles from './caption-preview.module.css'
 
 const INDICATOR_EASE = 'left 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1)'
@@ -11,6 +19,8 @@ interface ICaptionPreviewProps {
   captions: boolean
   scale: number
   style: ICaptionStyle
+  layout: ICaptionLayout
+  animation: ICaptionAnimation
   position: number
   accentColor: string
   activeTextColor: string
@@ -29,6 +39,8 @@ export function CaptionPreview({
   captions,
   scale,
   style,
+  layout,
+  animation,
   position,
   accentColor,
   activeTextColor,
@@ -52,18 +64,20 @@ export function CaptionPreview({
   }, [])
 
   const base = height > 0 && width > 0 ? Math.min(width, height) : 0
-  const fontSize = Math.max(8, Math.round(base * 0.046 * scale))
+  const fontSize = Math.max(8, captionFontSize(base, scale, layout))
   const maxWidth = Math.min(width * 0.82, fontSize * 26)
-  const lines = useMemo(
-    () => (words && fontSize > 0 ? buildLiveCaptionLines(words, fontSize, maxWidth) : []),
-    [words, fontSize, maxWidth, fontReady]
-  )
+  const lines = useMemo(() => {
+    if (!words || fontSize <= 0) return []
+    const grouped = buildLiveCaptionLines(words, fontSize, maxWidth)
+    return layout === 'word' ? splitLiveCaptionWords(grouped) : grouped
+  }, [words, fontSize, maxWidth, fontReady, layout])
   const line = words ? captionLineAt(lines, time) : null
   const activeIndex = line ? activeWordIndex(line, time) : 0
   const captionRef = useRef<HTMLDivElement>(null)
   const thumbRef = useRef<HTMLSpanElement>(null)
   const thumbLine = useRef<number | null>(null)
   const isPill = style === 'pill'
+  const colors = { accent: accentColor, activeText: activeTextColor, text: textColor, keyword: keywordColor }
 
   useLayoutEffect(() => {
     const caption = captionRef.current
@@ -84,24 +98,18 @@ export function CaptionPreview({
   if (height <= 0 || width <= 0) return null
   const introTitleSize = Math.max(9, Math.round(base * 0.036))
   const introSubSize = Math.max(7, Math.round(base * 0.022))
-  const isOutline = style === 'outline'
-  const strokeWidth = Math.max(1.5, Math.round(fontSize * 0.14))
-
-  const textShadow = isOutline
-    ? '0 2px 8px rgba(0, 0, 0, 0.72)'
-    : style === 'shadow'
-      ? '0 2px 12px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95)'
-      : undefined
-
-  const activeStyle = isPill
+  const strokeWidth = captionStroke(style, fontSize)
+  const isOutlineStroke = strokeWidth > 0
+  const sampleActive = captionWordPaint(style, { isCurrent: true, spoken: true, emphasis: false }, colors, fontSize)
+  const sampleKeyword = captionWordPaint(
+    style,
+    { isCurrent: false, spoken: true, emphasis: showKeyword },
+    colors,
+    fontSize
+  )
+  const samplePill = isPill
     ? { background: accentColor, color: activeTextColor, boxShadow: `0 4px 16px ${accentColor}88` }
-    : {
-        color: accentColor,
-        textShadow:
-          style === 'shadow'
-            ? `0 0 16px ${accentColor}99, 0 2px 12px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95)`
-            : textShadow
-      }
+    : { color: sampleActive.color, textShadow: sampleActive.textShadow }
 
   return (
     <>
@@ -138,41 +146,71 @@ export function CaptionPreview({
           ref={captionRef}
           className={styles.caption}
           data-style={style}
+          data-layout={layout}
+          data-animation={animation}
+          key={line ? `${line.start}-${layout}-${animation}-${style}` : `sample-${layout}-${animation}-${style}`}
           style={{
             bottom: `${position * 100}%`,
             fontSize,
             color: textColor,
-            WebkitTextStroke: isOutline ? `${strokeWidth}px rgba(0, 0, 0, 0.92)` : undefined,
-            paintOrder: isOutline ? 'stroke fill' : undefined,
-            textShadow
+            WebkitTextStroke: isOutlineStroke ? `${strokeWidth}px rgba(0, 0, 0, 0.92)` : undefined,
+            paintOrder: isOutlineStroke ? 'stroke fill' : undefined
           }}
         >
           {line && isPill ? (
-            <span ref={thumbRef} className={styles.thumb} style={{ background: accentColor, boxShadow: `0 4px 16px ${accentColor}88` }} />
+            <span
+              ref={thumbRef}
+              className={styles.thumb}
+              style={{ background: accentColor, boxShadow: `0 4px 16px ${accentColor}88` }}
+            />
           ) : null}
           {line ? (
-            line.words.map((word, index) => (
-              <Fragment key={word.id}>
-                {index > 0 ? <span className={styles.gap}>{'\u00a0'}</span> : null}
-                <span
-                  className={styles.captionWord}
-                  data-caption-index={index}
-                  data-style={style}
-                  data-upcoming={index > activeIndex}
-                  style={index === activeIndex && !isPill ? activeStyle : index === activeIndex ? { color: activeTextColor } : undefined}
-                >
-                  {word.text}
-                </span>
-              </Fragment>
-            ))
+            line.words.map((word, index) => {
+              const isCurrent = index === activeIndex
+              const spoken = word.start <= time
+              if (layout === 'reveal' && !spoken) return null
+              const upcoming = index > activeIndex
+              const paint = captionWordPaint(style, { isCurrent, spoken, emphasis: false }, colors, fontSize)
+              const activeScale = captionActiveScale(style)
+              return (
+                <Fragment key={word.id}>
+                  {index > 0 && layout !== 'word' ? <span className={styles.gap}>{'\u00a0'}</span> : null}
+                  <span
+                    className={styles.captionWord}
+                    data-caption-index={index}
+                    data-style={style}
+                    data-upcoming={upcoming}
+                    data-current={isCurrent}
+                    data-animation={layout === 'reveal' && animation !== 'none' ? animation : undefined}
+                    style={{
+                      color: paint.color,
+                      textShadow: paint.textShadow,
+                      opacity: upcoming ? captionUpcomingOpacity(style) : 1,
+                      transform: isCurrent && activeScale !== 1 ? `scale(${activeScale})` : undefined
+                    }}
+                  >
+                    {captionText(word.text, style)}
+                  </span>
+                </Fragment>
+              )
+            })
+          ) : layout === 'word' ? (
+            <span className={styles.active} data-style={style} style={samplePill}>
+              {captionText('приду', style)}
+            </span>
           ) : (
             <>
-              <span>знаю, что </span>
-              <span className={styles.active} data-style={style} style={activeStyle}>
-                приду
+              <span className={styles.captionWord} data-upcoming={layout === 'reveal' || undefined}>
+                {captionText('знаю, что', style)}
               </span>
-              <span> </span>
-              <span style={{ color: showKeyword ? keywordColor : textColor }}>главное</span>
+              <span className={styles.gap}>{'\u00a0'}</span>
+              <span className={styles.active} data-style={style} style={samplePill}>
+                {captionText('приду', style)}
+              </span>
+              <span className={styles.gap}>{'\u00a0'}</span>
+              <span className={styles.captionWord} style={{ color: sampleKeyword.color, textShadow: sampleKeyword.textShadow }}>
+                {captionText('главное', style)}
+              </span>
             </>
           )}
         </div>
