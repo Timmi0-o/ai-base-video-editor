@@ -251,8 +251,11 @@ def render_chunk(
     intro=None,
     frame_fill="crop",
 ):
-    seek = max(0.0, chunk["segments"][0][0] - SEEK_MARGIN)
-    span = chunk["segments"][-1][1] - seek + SEEK_MARGIN
+    # The hook is prepended, so the first piece can sit later on the timeline than the last.
+    earliest = min(start for start, _end in chunk["segments"])
+    latest = max(end for _start, end in chunk["segments"])
+    seek = max(0.0, earliest - SEEK_MARGIN)
+    span = latest - seek + SEEK_MARGIN
     overlay = []
     shift = None
     overlay_y = None

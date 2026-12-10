@@ -69,10 +69,19 @@ def measure_correction(source, segments):
 
 
 def levels_filter(low, high, gains, span):
-    parts = [
-        f"{channel}imin={low:.4f}:{channel}imax={high:.4f}:{channel}omax={gains[index]:.4f}"
-        for index, channel in enumerate("rgb")
-    ]
+    parts = []
+    for index, channel in enumerate("rgb"):
+        gain = float(gains[index])
+        # colorlevels rejects omax above 1. A gain above 1 is the same curve with an earlier white point.
+        if gain > 1.0:
+            imax = low + span / gain
+            omax = 1.0
+        else:
+            imax = high
+            omax = gain
+        imax = min(1.0, max(low + 1e-4, imax))
+        omax = min(1.0, max(0.0, omax))
+        parts.append(f"{channel}imin={low:.4f}:{channel}imax={imax:.4f}:{channel}omax={omax:.4f}")
     return "colorlevels=" + ":".join(parts)
 
 
