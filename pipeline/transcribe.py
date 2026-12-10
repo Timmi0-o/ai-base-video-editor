@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 from cache import digest, read_json, source_identity, write_json
-from edit import WHISPER_MODEL, probe, transcribe, words_from
+from edit import probe, transcribe, whisper_cache_model, words_from
 from tools import FFMPEG
 
 SINGLE_FILLERS = {
@@ -82,7 +82,7 @@ def transcribe_video(source, language="ru"):
     info = probe(source)
     if not info["has_audio"]:
         raise RuntimeError("В видео нет звука")
-    key = digest("speech", WHISPER_MODEL, source_identity(source), language, None)
+    key = digest("speech", whisper_cache_model(), source_identity(source), language, None)
     cached = read_json("speech", key)
     if cached is None:
         work = Path(tempfile.mkdtemp(prefix="cutter-tr-"))

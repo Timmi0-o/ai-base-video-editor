@@ -1,4 +1,5 @@
 import { Switch } from '@timmi0-o/frontend-core/ui-kit'
+import styles from './setting-switch.module.css'
 
 interface ISettingSwitchProps {
   label: string
@@ -16,12 +17,14 @@ export function SettingSwitch({
   onCheckedChange
 }: ISettingSwitchProps) {
   return (
-    <Switch.Field labelPosition="start" isDisabled={isDisabled}>
-      <Switch.Root isChecked={isChecked} onCheckedChange={onCheckedChange} />
-      <Switch.Label>
-        {label}
-        {description ? <Switch.Description>{description}</Switch.Description> : null}
-      </Switch.Label>
-    </Switch.Field>
+    <div className={styles.root}>
+      <Switch.Field labelPosition="start" isDisabled={isDisabled}>
+        <Switch.Root isChecked={isChecked} onCheckedChange={onCheckedChange} />
+        <Switch.Label>
+          {label}
+          {description ? <Switch.Description>{description}</Switch.Description> : null}
+        </Switch.Label>
+      </Switch.Field>
+    </div>
   )
 }

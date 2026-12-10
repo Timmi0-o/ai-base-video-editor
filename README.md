@@ -114,10 +114,28 @@ editor/
 └── job-plans/          # Планы крупных изменений
 ```
 
+## Linux (без Apple Silicon)
+
+Речь на Mac идёт через **mlx-whisper**; модели с Mac сюда не переносятся. На Linux нужен **faster-whisper** (скачает свою модель при первом распознавании):
+
+```bash
+python3 -m venv .venv-pipeline
+source .venv-pipeline/bin/activate
+pip install -r pipeline/requirements-linux.txt
+pnpm dev
+```
+
+Electron в dev сам возьмёт `./.venv-pipeline/bin/python3`, если папка есть. Или явно: `CUTTER_PYTHON=/path/to/python3 pnpm dev`
+
+Кэш распознанной речи: `~/.cache/cutter/` (на macOS — `~/Library/Caches/cutter/`). Нужны **ffmpeg** и **ffprobe** в `PATH` (`sudo apt install ffmpeg`).
+
+Полная сборка ролика на Linux пока не доведена (нет VideoToolbox/MLX); из UI обычно работают анализ тишины, распознавание и правка текста.
+
 ## Типичные проблемы
 
 | Симптом | Что проверить |
 |---------|----------------|
+| «Ошибка анализа» / не распознаёт речь | Linux: `pip install faster-whisper` в venv, тот же `python3` в PATH; macOS: `mlx-whisper` |
 | «Не установлен mlx-whisper» | `pip3 install mlx-whisper`, тот же `python3`, что в PATH для Electron |
 | «Не найден Node.js» | Node в `PATH` или `/opt/homebrew/bin/node` |
 | «ffmpeg упал на шаге …» | Строка ошибки в сообщении, полный вывод — в `~/Library/Logs/cutter/last-run.log`; `ffmpeg-full`, есть ли `pipeline/models/sh.rnnn` |

@@ -1,9 +1,10 @@
 import '@fontsource-variable/inter'
 import '@timmi0-o/frontend-core/ui-kit/social/styles.css'
 import { uiKit } from '@timmi0-o/frontend-core/ui-kit'
+import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { CutScreen } from '@/components/cut-screen'
+import { router } from '@/router'
 import './styles.css'
 
 document.body.dataset.uiKit = uiKit
@@ -19,6 +20,6 @@ if (!root) throw new Error('root missing')
 
 createRoot(root).render(
   <StrictMode>
-    <CutScreen />
+    <RouterProvider router={router} />
   </StrictMode>
 )

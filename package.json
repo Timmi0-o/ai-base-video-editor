@@ -3,11 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "description": "Вырезает паузы и вшивает субтитры",
+  "pnpm": {
+    "verifyDepsBeforeRun": false
+  },
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "ELECTRON_DISABLE_SANDBOX=1 electron-vite dev",
+    "routes:gen": "node scripts/routes-gen.mjs",
+    "routes:watch": "node ./node_modules/@tanstack/router-cli/bin/tsr.cjs watch",
+    "predev": "node scripts/routes-gen.mjs",
+    "prebuild": "node scripts/routes-gen.mjs",
     "build": "electron-vite build",
-    "preview": "electron-vite preview",
+    "preview": "ELECTRON_DISABLE_SANDBOX=1 electron-vite preview",
     "dist:mac": "electron-vite build && electron-builder --mac dir"
   },
   "build": {
@@ -36,6 +43,9 @@
   "devDependencies": {
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "@tanstack/react-router-devtools": "^1.139.14",
+    "@tanstack/router-cli": "^1.139.14",
+    "goober": "^2.1.18",
     "@vitejs/plugin-react": "^5.1.2",
     "electron": "^39.2.7",
     "electron-builder": "^26.18.0",
@@ -50,6 +60,8 @@
     "@remotion/fonts": "4.0.549",
     "@remotion/layout-utils": "4.0.549",
     "@remotion/renderer": "4.0.549",
+    "@tanstack/react-query": "^5.90.12",
+    "@tanstack/react-router": "^1.139.14",
     "@timmi0-o/frontend-core": "^0.0.206",
     "framer-motion": "^13.5.1",
     "lucide-react": "^1.89.0",

@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@tanstack/router-cli": "1.139.14",
+    "zod": "3.25.76"
+  }
+}

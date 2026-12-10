@@ -46,11 +46,33 @@ const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'color'
 let mainWindow: BrowserWindow | null = null
 let cutProcess: ChildProcess | null = null
 
+function projectRoot(): string {
+  return path.resolve(import.meta.dirname, '../..')
+}
+
 function pipelineScript(name: string): string {
-  return path.join(path.resolve(import.meta.dirname, '../..'), 'pipeline', name)
+  return path.join(projectRoot(), 'pipeline', name)
+}
+
+function pipelineVenvPython(): string | null {
+  const root = projectRoot()
+  const posix = path.join(root, '.venv-pipeline', 'bin', 'python3')
+  if (existsSync(posix)) return posix
+  const win = path.join(root, '.venv-pipeline', 'Scripts', 'python.exe')
+  if (existsSync(win)) return win
+  return null
 }
 
 function pythonBinary(): string {
+  const fromEnv = process.env.CUTTER_PYTHON
+  if (fromEnv && existsSync(fromEnv)) return fromEnv
+
+  // На Mac по умолчанию системный python3 + mlx-whisper; venv — только Linux/Windows.
+  if (process.platform !== 'darwin') {
+    const venvPython = pipelineVenvPython()
+    if (venvPython) return venvPython
+  }
+
   if (!app.isPackaged) return 'python3'
   const candidates = [
     '/Library/Frameworks/Python.framework/Versions/Current/bin/python3',
@@ -92,7 +114,12 @@ function runPythonJson<T>(scriptName: string, args: string[], parse: (raw: unkno
     child.on('error', (error) => reject(error))
     child.on('close', (code) => {
       if (code !== 0) {
-        reject(new Error(stderr.trim().split('\n').pop() || 'Ошибка анализа'))
+        const lines = stderr
+          .trim()
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+        reject(new Error(lines.at(-1) || lines[0] || `Ошибка пайплайна (код ${code})`))
         return
       }
       try {

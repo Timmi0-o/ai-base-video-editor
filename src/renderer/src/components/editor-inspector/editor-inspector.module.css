@@ -3,8 +3,10 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   border-left: 1px solid var(--app-border);
   background: var(--panel);
+  contain: layout paint;
   transition: opacity 0.25s ease;
 }
 
@@ -24,21 +26,39 @@
 .tabs > :first-child {
   flex: none;
   align-self: stretch;
-  width: auto;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   margin: 12px 16px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.tabs > :first-child::-webkit-scrollbar {
+  display: none;
 }
 
 .tabs [role='tablist'] {
-  min-width: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  width: max-content;
+  max-width: none;
   justify-content: flex-start;
   gap: 8px;
+}
+
+.tabs [role='tab'] {
+  flex: none;
 }
 
 .panel {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 4px 16px 24px;
 }
 
@@ -48,6 +68,11 @@
   gap: 14px;
   padding: 18px 0;
   border-bottom: 1px solid var(--app-border);
+  min-width: 0;
+}
+
+.panel > * {
+  min-width: 0;
 }
 
 .section:last-child {

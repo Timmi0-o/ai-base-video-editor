@@ -78,6 +78,8 @@ export function VideoStage({
   const [sourceRatio, setSourceRatio] = useState(16 / 9)
   const [duration, setDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const playingRef = useRef(false)
+  const parentTimeSentAt = useRef(0)
   const [muted, setMuted] = useState(false)
   const [previewError, setPreviewError] = useState(false)
   const [liveTime, setLiveTime] = useState<number | null>(null)
@@ -140,6 +142,10 @@ export function VideoStage({
   }, [onSeek])
 
   useEffect(() => {
+    playingRef.current = playing
+  }, [playing])
+
+  useEffect(() => {
     const video = videoRef.current
     if (!playing || !video) {
       setLiveTime(null)
@@ -172,7 +178,12 @@ export function VideoStage({
         }
         setHookCopy(playIndexRef.current < hookCount)
       }
-      setLiveTime(video.currentTime)
+      const playbackTime = video.currentTime
+      setLiveTime(playbackTime)
+      if (playbackTime - parentTimeSentAt.current >= 0.2) {
+        parentTimeSentAt.current = playbackTime
+        onTimeChange(playbackTime)
+      }
       try {
         const music = musicRef.current
         const mix = musicMix.current
@@ -198,7 +209,7 @@ export function VideoStage({
     }
     frameId = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frameId)
-  }, [playing, videoRef])
+  }, [playing, videoRef, onTimeChange])
 
   useEffect(() => {
     const video = videoRef.current
@@ -326,8 +337,8 @@ export function VideoStage({
             }}
             onSeeked={(event) => syncBlur(event.currentTarget)}
             onTimeUpdate={(event) => {
-              onTimeChange(event.currentTarget.currentTime)
               syncBlur(event.currentTarget)
+              if (!playingRef.current) onTimeChange(event.currentTarget.currentTime)
             }}
             onLoadedMetadata={(event) => {
               const video = event.currentTarget

@@ -30,6 +30,15 @@ MIN_SEG = 0.34
 PAD_PRE = 0.04
 PAD_POST = 0.06
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
+FASTER_WHISPER_MODEL = "large-v3-turbo"
+
+
+def whisper_cache_model():
+    try:
+        import mlx_whisper  # noqa: F401
+    except ImportError:
+        return f"faster-whisper/{FASTER_WHISPER_MODEL}"
+    return WHISPER_MODEL
 LOOKS = ("none", "clean", "film", "sunset", "warm", "cool", "fade", "vivid")
 CAPTION_STYLES = ("pill", "outline", "shadow", "caps", "karaoke", "neon")
 CAPTION_LAYOUTS = ("line", "reveal", "word")
@@ -129,11 +138,47 @@ def speech_segments(silences, duration):
     return merged
 
 
+def transcribe_faster_whisper(audio_path, language):
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        fail(
+            "Для распознавания на Linux/Windows: pip install faster-whisper. "
+            "На macOS с Apple Silicon: pip install mlx-whisper."
+        )
+
+    model = WhisperModel(FASTER_WHISPER_MODEL, device="auto", compute_type="auto")
+    lang = None if language == "auto" else language
+    segments_out = []
+    segments_iter, _info = model.transcribe(
+        str(audio_path),
+        language=lang,
+        word_timestamps=True,
+        vad_filter=True,
+    )
+    for segment in segments_iter:
+        words = []
+        for word in segment.words or []:
+            text = (word.word or "").strip()
+            if not text:
+                continue
+            words.append({"word": text, "start": word.start, "end": word.end})
+        segments_out.append(
+            {
+                "start": segment.start,
+                "end": segment.end,
+                "text": segment.text,
+                "words": words,
+            }
+        )
+    return {"segments": segments_out}
+
+
 def transcribe(audio_path, language):
     try:
         import mlx_whisper
     except ImportError:
-        fail("Не установлен mlx-whisper. Он нужен, чтобы поставить субтитры.")
+        return transcribe_faster_whisper(audio_path, language)
 
     options = {
         "path_or_hf_repo": WHISPER_MODEL,
@@ -307,7 +352,7 @@ def write_srt(words, path):
 
 
 def recognize(source, audio, language, limit):
-    key = digest("speech", WHISPER_MODEL, source_identity(source), language, limit)
+    key = digest("speech", whisper_cache_model(), source_identity(source), language, limit)
     cached = read_json("speech", key)
     if cached is not None:
         status("Речь уже распознана, беру из кэша")

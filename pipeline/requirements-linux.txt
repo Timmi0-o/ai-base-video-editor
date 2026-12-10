@@ -1,0 +1,3 @@
+# Распознавание речи и пайплайн без Apple MLX (Linux / Windows / Intel Mac)
+faster-whisper>=1.1.0
+numpy>=1.26.0

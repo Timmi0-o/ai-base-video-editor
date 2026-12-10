@@ -4,12 +4,23 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
 from tools import log
 
-CACHE_DIR = Path.home() / "Library" / "Caches" / "cutter"
+
+def cache_root():
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "cutter"
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    if xdg:
+        return Path(xdg) / "cutter"
+    return Path.home() / ".cache" / "cutter"
+
+
+CACHE_DIR = cache_root()
 FRAMES_KEEP_SECONDS = 3600
 
 

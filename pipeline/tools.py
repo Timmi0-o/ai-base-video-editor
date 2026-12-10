@@ -1,5 +1,6 @@
 """Progress protocol, run log and ffmpeg helpers shared by pipeline steps."""
 
+import os
 import re
 import subprocess
 import sys
@@ -8,7 +9,18 @@ from collections import deque
 from pathlib import Path
 
 PIPELINE_DIR = Path(__file__).resolve().parent
-LOG_PATH = Path.home() / "Library" / "Logs" / "cutter" / "last-run.log"
+
+
+def log_path():
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Logs" / "cutter" / "last-run.log"
+    xdg = os.environ.get("XDG_STATE_HOME")
+    if xdg:
+        return Path(xdg) / "cutter" / "last-run.log"
+    return Path.home() / ".local" / "state" / "cutter" / "last-run.log"
+
+
+LOG_PATH = log_path()
 TIME_PATTERN = re.compile(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
 STATS_PATTERN = re.compile(r"^(frame|size)=|time=\S+.*speed=")
 NOISE = ("UDTA parsing failed",)

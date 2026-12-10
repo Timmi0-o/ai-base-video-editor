@@ -1,5 +1,5 @@
 import { Tabs } from '@timmi0-o/frontend-core/ui-kit'
-import { useState, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { CaptionsTab } from './captions-tab'
 import { CutTab } from './cut-tab'
 import styles from './editor-inspector.module.css'
@@ -29,7 +29,7 @@ function isInspectorTab(value: string): value is IInspectorTab {
   return tabs.some((tab) => tab.value === value)
 }
 
-export function EditorInspector({
+export const EditorInspector = memo(function EditorInspector({
   settings,
   locked,
   insights,
@@ -74,4 +74,4 @@ export function EditorInspector({
       </Tabs>
     </aside>
   )
-}
+})
