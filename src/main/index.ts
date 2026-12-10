@@ -254,6 +254,8 @@ function isCutRequest(value: unknown): value is ICutRequest {
   const captionStyle = field(value, 'captionStyle')
   const captionPosition = field(value, 'captionPosition')
   const captionAccentColor = field(value, 'captionAccentColor')
+  const captionActiveTextColor = field(value, 'captionActiveTextColor')
+  const captionTextColor = field(value, 'captionTextColor')
   const captionKeywordColor = field(value, 'captionKeywordColor')
   const aspect = field(value, 'aspect')
   const cropX = field(value, 'cropX')
@@ -275,6 +277,10 @@ function isCutRequest(value: unknown): value is ICutRequest {
     captionPosition <= 0.55 &&
     typeof captionAccentColor === 'string' &&
     hexColorPattern.test(captionAccentColor) &&
+    typeof captionActiveTextColor === 'string' &&
+    hexColorPattern.test(captionActiveTextColor) &&
+    typeof captionTextColor === 'string' &&
+    hexColorPattern.test(captionTextColor) &&
     typeof captionKeywordColor === 'string' &&
     hexColorPattern.test(captionKeywordColor) &&
     typeof aspect === 'string' &&
@@ -369,6 +375,10 @@ function runCut(request: ICutRequest): Promise<void> {
               String(request.captionPosition),
               '--caption-accent',
               request.captionAccentColor,
+              '--caption-active-text',
+              request.captionActiveTextColor,
+              '--caption-text',
+              request.captionTextColor,
               '--caption-keyword',
               request.captionKeywordColor
             ]

@@ -13,6 +13,7 @@ const captionStyles: { value: ICaptionStyle; label: string }[] = [
 ]
 
 const accentPresets = ['#4F46E5', '#FACC15', '#10B981', '#F43F5E', '#38BDF8', '#FFFFFF']
+const textPresets = ['#FFFFFF', '#0A0A0A', '#FACC15', '#F43F5E', '#38BDF8', '#4ADE80']
 const keywordPresets = ['#FCD34D', '#38BDF8', '#4ADE80', '#FB7185', '#C084FC']
 
 export function CaptionsTab({ settings, onChange, onEnhancementsChange }: IInspectorTabProps) {
@@ -49,7 +50,7 @@ export function CaptionsTab({ settings, onChange, onEnhancementsChange }: IInspe
                         data-style={option.value}
                         style={
                           option.value === 'pill'
-                            ? { background: settings.captionAccentColor }
+                            ? { background: settings.captionAccentColor, color: settings.captionActiveTextColor }
                             : { color: settings.captionAccentColor }
                         }
                       >
@@ -88,6 +89,20 @@ export function CaptionsTab({ settings, onChange, onEnhancementsChange }: IInspe
               value={settings.captionAccentColor}
               presets={accentPresets}
               onChange={(captionAccentColor) => onChange({ captionAccentColor })}
+            />
+            {settings.captionStyle === 'pill' ? (
+              <ColorSwatches
+                label="Текст на плашке"
+                value={settings.captionActiveTextColor}
+                presets={textPresets}
+                onChange={(captionActiveTextColor) => onChange({ captionActiveTextColor })}
+              />
+            ) : null}
+            <ColorSwatches
+              label="Простой текст"
+              value={settings.captionTextColor}
+              presets={textPresets}
+              onChange={(captionTextColor) => onChange({ captionTextColor })}
             />
             <ColorSwatches
               label="Ключевое слово"

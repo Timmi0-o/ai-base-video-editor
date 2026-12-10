@@ -35,6 +35,8 @@ export interface ICutRequest {
   captionStyle: ICaptionStyle
   captionPosition: number
   captionAccentColor: string
+  captionActiveTextColor: string
+  captionTextColor: string
   captionKeywordColor: string
   aspect: ICutAspect
   cropX: number

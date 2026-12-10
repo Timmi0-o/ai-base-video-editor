@@ -11,6 +11,8 @@ interface ICaptionPreviewProps {
   style: ICaptionStyle
   position: number
   accentColor: string
+  activeTextColor: string
+  textColor: string
   keywordColor: string
   showKeyword: boolean
   introTitle: string
@@ -27,6 +29,8 @@ export function CaptionPreview({
   style,
   position,
   accentColor,
+  activeTextColor,
+  textColor,
   keywordColor,
   showKeyword,
   introTitle,
@@ -69,7 +73,7 @@ export function CaptionPreview({
       : undefined
 
   const activeStyle = isPill
-    ? { background: accentColor, boxShadow: `0 4px 16px ${accentColor}88` }
+    ? { background: accentColor, color: activeTextColor, boxShadow: `0 4px 16px ${accentColor}88` }
     : {
         color: accentColor,
         textShadow:
@@ -115,6 +119,7 @@ export function CaptionPreview({
           style={{
             bottom: `${position * 100}%`,
             fontSize,
+            color: textColor,
             WebkitTextStroke: isOutline ? `${strokeWidth}px rgba(0, 0, 0, 0.92)` : undefined,
             paintOrder: isOutline ? 'stroke fill' : undefined,
             textShadow
@@ -140,7 +145,7 @@ export function CaptionPreview({
                 приду
               </span>
               <span> </span>
-              <span style={{ color: showKeyword ? keywordColor : '#ffffff' }}>главное</span>
+              <span style={{ color: showKeyword ? keywordColor : textColor }}>главное</span>
             </>
           )}
         </div>

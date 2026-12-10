@@ -152,6 +152,8 @@ export function VideoStage({
             style={settings.captionStyle}
             position={settings.captionPosition}
             accentColor={settings.captionAccentColor}
+            activeTextColor={settings.captionActiveTextColor}
+            textColor={settings.captionTextColor}
             keywordColor={settings.captionKeywordColor}
             showKeyword={settings.enhancements.keywords}
             introTitle={settings.introTitle}

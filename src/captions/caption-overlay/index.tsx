@@ -18,6 +18,7 @@ const POP_SPRING = { damping: 9, stiffness: 260, mass: 0.6 }
 const ENTER_SPRING = { damping: 15, stiffness: 170, mass: 0.8 }
 const EXIT_SECONDS = 0.14
 const DEFAULT_ACCENT = '#4F46E5'
+const DEFAULT_TEXT = '#FFFFFF'
 const DEFAULT_KEYWORD = '#FCD34D'
 
 function useCaptionFont(): boolean {
@@ -51,6 +52,8 @@ export function CaptionOverlay({
   fontScale,
   style = 'pill',
   accentColor = DEFAULT_ACCENT,
+  activeTextColor = DEFAULT_TEXT,
+  textColor = DEFAULT_TEXT,
   keywordColor = DEFAULT_KEYWORD
 }: ICaptionsProps) {
   const ready = useCaptionFont()
@@ -138,15 +141,13 @@ export function CaptionOverlay({
         ) : null}
         {line.boxes.map((item, index) => {
           const isCurrent = index === current
-          const wordColor = isPill
-            ? item.word.emphasis && !isCurrent
+          const wordColor = isCurrent
+            ? isPill
+              ? activeTextColor
+              : accentColor
+            : item.word.emphasis
               ? keywordColor
-              : '#ffffff'
-            : isCurrent
-              ? accentColor
-              : item.word.emphasis
-                ? keywordColor
-                : '#ffffff'
+              : textColor
 
           const textShadow = isOutline
             ? '0 4px 14px rgba(0, 0, 0, 0.72)'

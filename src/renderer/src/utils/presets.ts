@@ -8,6 +8,8 @@ export interface ICutPresetSettings {
   captionStyle: ICaptionStyle
   captionPosition: number
   captionAccentColor: string
+  captionActiveTextColor: string
+  captionTextColor: string
   captionKeywordColor: string
   aspect: ICutAspect
   cropX: number
@@ -37,6 +39,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionStyle: 'pill',
       captionPosition: 0.08,
       captionAccentColor: '#4F46E5',
+      captionActiveTextColor: '#FFFFFF',
+      captionTextColor: '#FFFFFF',
       captionKeywordColor: '#FCD34D',
       aspect: 'original',
       cropX: 0,
@@ -67,6 +71,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionStyle: 'outline',
       captionPosition: 0.24,
       captionAccentColor: '#FACC15',
+      captionActiveTextColor: '#FFFFFF',
+      captionTextColor: '#FFFFFF',
       captionKeywordColor: '#38BDF8',
       aspect: '9:16',
       cropX: 0,
@@ -97,6 +103,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionStyle: 'pill',
       captionPosition: 0.08,
       captionAccentColor: '#4F46E5',
+      captionActiveTextColor: '#FFFFFF',
+      captionTextColor: '#FFFFFF',
       captionKeywordColor: '#FCD34D',
       aspect: 'original',
       cropX: 0,

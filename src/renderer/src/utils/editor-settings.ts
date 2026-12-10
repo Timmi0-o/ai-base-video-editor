@@ -17,6 +17,8 @@ export const DEFAULT_EDITOR_SETTINGS: IEditorSettings = {
   captionStyle: 'pill',
   captionPosition: 0.08,
   captionAccentColor: '#4F46E5',
+  captionActiveTextColor: '#FFFFFF',
+  captionTextColor: '#FFFFFF',
   captionKeywordColor: '#FCD34D',
   aspect: 'original',
   cropX: 0,

@@ -16,6 +16,8 @@ export interface ICaptionsProps extends Record<string, unknown> {
   fontScale: number
   style: ICaptionStyle
   accentColor: string
+  activeTextColor: string
+  textColor: string
   keywordColor: string
 }
 

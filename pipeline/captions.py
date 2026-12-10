@@ -48,6 +48,8 @@ class CaptionPieces:
         style="pill",
         position=0.08,
         accent_color="#4F46E5",
+        active_text_color="#FFFFFF",
+        text_color="#FFFFFF",
         keyword_color="#FCD34D",
     ):
         self.fps = min(1 / frame_seconds(info["fps"]), CAPTION_FPS_MAX)
@@ -60,6 +62,8 @@ class CaptionPieces:
             "fontScale": font_scale,
             "style": style,
             "accentColor": accent_color,
+            "activeTextColor": active_text_color,
+            "textColor": text_color,
             "keywordColor": keyword_color,
         }
         strip_height = max(2, round(info["height"] * 0.3 / 2) * 2)

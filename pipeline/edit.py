@@ -272,6 +272,8 @@ def main():
     parser.add_argument("--caption-style", choices=CAPTION_STYLES, default="pill")
     parser.add_argument("--caption-position", type=float, default=0.08)
     parser.add_argument("--caption-accent", default="#4F46E5")
+    parser.add_argument("--caption-active-text", default="#FFFFFF")
+    parser.add_argument("--caption-text", default="#FFFFFF")
     parser.add_argument("--caption-keyword", default="#FCD34D")
     parser.add_argument("--aspect", choices=ASPECTS, default="original")
     parser.add_argument("--crop-x", type=float, default=0.0)
@@ -306,7 +308,8 @@ def main():
         fail("Слишком странный размер субтитров")
     if args.caption_position < 0.04 or args.caption_position > 0.55:
         fail("Слишком странная высота субтитров")
-    if not HEX_COLOR.match(args.caption_accent) or not HEX_COLOR.match(args.caption_keyword):
+    caption_colors = (args.caption_accent, args.caption_active_text, args.caption_text, args.caption_keyword)
+    if any(not HEX_COLOR.match(color) for color in caption_colors):
         fail("Неверный цвет субтитров")
     if args.music_volume < 0.02 or args.music_volume > 0.6:
         fail("Слишком странная громкость музыки")
@@ -438,6 +441,8 @@ def main():
                 args.caption_style,
                 args.caption_position,
                 args.caption_accent,
+                args.caption_active_text,
+                args.caption_text,
                 args.caption_keyword,
             )
             captions.start()

@@ -16,6 +16,8 @@ const defaultProps: ICaptionsProps = {
   fontScale: 1,
   style: 'pill',
   accentColor: '#4F46E5',
+  activeTextColor: '#FFFFFF',
+  textColor: '#FFFFFF',
   keywordColor: '#FCD34D'
 }
 
