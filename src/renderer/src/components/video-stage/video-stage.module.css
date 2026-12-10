@@ -18,6 +18,7 @@
 
 .frame {
   position: relative;
+  z-index: 1;
   width: min(100cqw - 56px, (100cqh - 48px) * var(--ratio));
   aspect-ratio: var(--ratio);
   overflow: hidden;
@@ -227,16 +228,6 @@
   background: rgb(0 0 0 / 0.72);
   color: #fecdd3;
   font-size: 12px;
-}
-
-.overlay {
-  position: absolute;
-  right: 20px;
-  bottom: 16px;
-  z-index: 2;
-  width: min(360px, 100% - 40px);
-  max-height: calc(100% - 32px);
-  overflow-y: auto;
 }
 
 .dock {

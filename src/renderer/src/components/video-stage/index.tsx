@@ -16,7 +16,7 @@ import {
   Volume2,
   VolumeX
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { ISilenceAnalysis, ITranscriptWord, IYouTubeChapter } from '../../../../shared/i-cut'
 import { CaptionPreview } from '@/components/caption-preview'
 import { SilenceTimeline } from '@/components/silence-timeline'
@@ -35,7 +35,6 @@ interface IVideoStageProps {
   analyzing: boolean
   chapters: IYouTubeChapter[]
   words: ITranscriptWord[] | null
-  overlay: ReactNode
   onTimeChange: (seconds: number) => void
   onPlayingChange: (playing: boolean) => void
   onSeek: (seconds: number) => void
@@ -56,7 +55,6 @@ export function VideoStage({
   analyzing,
   chapters,
   words,
-  overlay,
   onTimeChange,
   onPlayingChange,
   onSeek
@@ -353,7 +351,6 @@ export function VideoStage({
           ) : null}
           {previewError ? <p className={styles.error}>Не удалось открыть превью этого файла</p> : null}
         </div>
-        {overlay ? <div className={styles.overlay}>{overlay}</div> : null}
       </div>
 
       <div className={styles.dock}>

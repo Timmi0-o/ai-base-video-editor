@@ -72,48 +72,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.progressCard {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--app-border);
-  background: var(--panel);
-  box-shadow: var(--shadow-float);
-  animation: rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-.progressActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 0 16px 16px;
-}
-
-.error {
-  margin: 0;
-  padding: 0 16px 12px;
-  color: var(--app-danger);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .progressCard {
-    animation: none;
-  }
-}
-
 .dropCover {
   position: fixed;
   inset: 16px;

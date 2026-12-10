@@ -32,6 +32,14 @@ interface ICutProgressProps {
   stages: ICutStage[]
   progress: ICutProgress
   startedAt: number
+  plain?: boolean
+}
+
+export function cutOverallFraction(phase: IRunPhase, stages: ICutStage[], progress: ICutProgress): number {
+  if (phase === 'done') return 1
+  const found = progress.stage ? stages.indexOf(progress.stage) : 0
+  const currentIndex = found >= 0 ? found : 0
+  return overallFraction(stages, currentIndex, progress.fraction)
 }
 
 function formatElapsed(milliseconds: number): string {
@@ -104,7 +112,7 @@ function StageIcon({ stage, state }: { stage: ICutStage; state: IStageState }) {
   )
 }
 
-export function CutProgress({ phase, stages, progress, startedAt }: ICutProgressProps) {
+export function CutProgress({ phase, stages, progress, startedAt, plain = false }: ICutProgressProps) {
   const elapsed = useElapsed(startedAt, phase === 'running')
   const found = progress.stage ? stages.indexOf(progress.stage) : 0
   const currentIndex = found >= 0 ? found : 0
@@ -114,7 +122,7 @@ export function CutProgress({ phase, stages, progress, startedAt }: ICutProgress
   const title = phase === 'done' ? 'Ролик готов' : phase === 'error' ? 'Сборка остановилась' : 'Собираю ролик'
 
   return (
-    <div className={styles.progress} data-phase={phase}>
+    <div className={styles.progress} data-phase={phase} data-plain={plain}>
       <div className={styles.header}>
         <span className={styles.title}>{title}</span>
         <span className={styles.numbers}>

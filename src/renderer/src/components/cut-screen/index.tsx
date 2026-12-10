@@ -14,11 +14,11 @@ import type {
   IVideoInfo,
   IVideoInsights
 } from '../../../../shared/i-cut'
-import { CutProgress } from '@/components/cut-progress'
 import { CoverTab } from '@/components/editor-inspector/cover-tab'
 import { EditorInspector } from '@/components/editor-inspector'
 import { EditorTopbar } from '@/components/editor-topbar'
 import { ExportMenu } from '@/components/export-menu'
+import { ExportProgress } from '@/components/export-progress'
 import { HomeScreen } from '@/components/home-screen'
 import { InsightsPanel } from '@/components/insights-panel'
 import { PresetsMenu } from '@/components/presets-menu'
@@ -614,7 +614,6 @@ export function CutScreen() {
   }
 
   const running = phase === 'running'
-  const showProgress = phase !== 'idle' && stages.length > 0
   const queuePending = queue.filter((item) => item.status === 'pending' || item.status === 'error').length
 
   if (!inputPath || !outputPath) {
@@ -630,31 +629,6 @@ export function CutScreen() {
       />
     )
   }
-
-  const progressCard = showProgress ? (
-    <div className={styles.progressCard}>
-      <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
-      {phase === 'error' && error ? <p className={styles.error}>{error}</p> : null}
-      <div className={styles.progressActions}>
-        {running ? (
-          <Button variant="danger" size="sm" onClick={cancelRun}>
-            Остановить
-          </Button>
-        ) : (
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setPhase('idle')}>
-              Закрыть
-            </Button>
-            {phase === 'done' && resultPath ? (
-              <Button variant="primary" size="sm" onClick={() => void window.cut.reveal(resultPath)}>
-                Показать в Finder
-              </Button>
-            ) : null}
-          </>
-        )}
-      </div>
-    </div>
-  ) : null
 
   return (
     <main
@@ -672,6 +646,18 @@ export function CutScreen() {
           onBack={closeVideo}
           actions={
             <>
+              <ExportProgress
+                phase={phase}
+                stages={stages}
+                progress={progress}
+                startedAt={startedAt}
+                error={error}
+                inputPath={inputPath}
+                resultPath={resultPath}
+                queue={queue}
+                onCancel={cancelRun}
+                onReveal={(filePath) => void window.cut?.reveal(filePath)}
+              />
               <PresetsMenu
                 builtinPresets={BUILTIN_PRESETS}
                 customPresets={customPresets}
@@ -741,7 +727,6 @@ export function CutScreen() {
         analyzing={analyzingSilence}
         chapters={insights?.chapters ?? []}
         words={transcriptWords}
-        overlay={progressCard}
         onTimeChange={setCurrentTime}
         onPlayingChange={setPlaying}
         onSeek={seekVideo}
