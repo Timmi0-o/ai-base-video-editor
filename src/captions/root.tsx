@@ -11,7 +11,8 @@ const defaultProps: ICaptionsProps = {
   videoWidth: 1920,
   videoHeight: 1080,
   fps: 30,
-  durationInSeconds: 3
+  durationInSeconds: 3,
+  fontScale: 1
 }
 
 function evenSize(value: number): number {

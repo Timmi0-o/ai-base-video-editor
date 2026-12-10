@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import captionFont from '../../../../../pipeline/fonts/Montserrat-ExtraBold.ttf'
 import type { ICutEnhancements, ICutProgress, ICutStage } from '../../../../shared/i-cut'
 import { CutEnhancements } from '@/components/cut-enhancements'
 import { CutProgress } from '@/components/cut-progress'
@@ -21,12 +22,18 @@ type ILanguage = 'ru' | 'en' | 'auto'
 
 const emptyProgress: ICutProgress = { message: '', stage: null, fraction: null }
 
-function runStages(enhancements: ICutEnhancements): ICutStage[] {
-  const stages: ICutStage[] = ['prepare', 'silence', 'speech']
-  if (enhancements.keywords) stages.push('keywords')
+function runStages(cutSilence: boolean, captions: boolean, enhancements: ICutEnhancements): ICutStage[] {
+  const stages: ICutStage[] = ['prepare']
+  if (cutSilence) stages.push('silence')
+  if (captions) stages.push('speech')
+  if (captions && enhancements.keywords) stages.push('keywords')
   if (enhancements.autoColor || enhancements.look !== 'none') stages.push('color')
   stages.push('montage', 'final')
   return stages
+}
+
+function mediaSrc(filePath: string): string {
+  return `media://local${encodeURI(filePath).replace(/#/g, '%23')}`
 }
 
 function withSuffix(filePath: string, suffix: string, extension: string): string {
@@ -46,7 +53,10 @@ function errorMessage(caught: unknown): string {
 export function CutScreen() {
   const [inputPath, setInputPath] = useState<string | null>(null)
   const [outputPath, setOutputPath] = useState<string | null>(null)
+  const [cutSilence, setCutSilence] = useState(false)
   const [minSilenceSeconds, setMinSilenceSeconds] = useState(0.5)
+  const [captions, setCaptions] = useState(true)
+  const [captionScale, setCaptionScale] = useState(1)
   const [language, setLanguage] = useState<ILanguage>('ru')
   const [enhancements, setEnhancements] = useState(defaultEnhancements)
   const [phase, setPhase] = useState<IPhase>('idle')
@@ -56,16 +66,36 @@ export function CutScreen() {
   const [resultPath, setResultPath] = useState<string | null>(null)
   const [error, setError] = useState('')
 
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [frame, setFrame] = useState({ width: 0, height: 0 })
+  const [previewError, setPreviewError] = useState(false)
+
   useEffect(() => {
     if (!window.cut) return
     window.cut.onProgress(setProgress)
   }, [])
+
+  useEffect(() => {
+    const face = new FontFace('Montserrat', `url(${captionFont})`, { weight: '800' })
+    void face.load().then((loaded) => document.fonts.add(loaded))
+  }, [])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    const measure = () => setFrame({ width: video.clientWidth, height: video.clientHeight })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(video)
+    return () => observer.disconnect()
+  }, [inputPath])
 
   const chooseVideo = async () => {
     if (!window.cut) return
     const nextPath = await window.cut.selectVideo()
     if (!nextPath) return
     setInputPath(nextPath)
+    setPreviewError(false)
     setOutputPath(withSuffix(nextPath, '-нарезка', '.mp4'))
     setPhase('idle')
     setProgress(emptyProgress)
@@ -91,15 +121,18 @@ export function CutScreen() {
     setError('')
     setResultPath(target)
     setProgress({ ...emptyProgress, message: 'Запускаю' })
-    setStages(runStages(enhancements))
+    setStages(runStages(cutSilence, captions, enhancements))
     setStartedAt(Date.now())
     try {
       await window.cut.start({
         inputPath,
         outputPath: target,
+        cutSilence,
         minSilenceSeconds,
+        captions,
+        captionScale,
         language,
-        enhancements,
+        enhancements: { ...enhancements, keywords: captions && enhancements.keywords },
         previewSeconds
       })
       setPhase('done')
@@ -118,66 +151,146 @@ export function CutScreen() {
         <header>
           <h1 className={styles.title}>Нарезка</h1>
           <p className={styles.lead}>
-            Вырезает паузы, стыкует куски резким кадром и вшивает субтитры с подсветкой
-            текущего слова. Видео остаётся на этом компьютере.
+            Видео остаётся на этом компьютере. Паузы и субтитры включаются отдельно, в настройках.
           </p>
         </header>
 
+        {!inputPath ? (
+          <button className={styles.drop} type="button" onClick={() => void chooseVideo()}>
+            <span className={styles.dropTitle}>Выбрать видео</span>
+            <span className={styles.meta}>mp4, mov и другие записи с этого компьютера</span>
+          </button>
+        ) : (
         <div className={styles.workspace}>
-          {showProgress ? (
-            <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
-          ) : null}
+          <div className={styles.preview}>
+            <div className={styles.stage}>
+              <video
+                ref={videoRef}
+                className={styles.player}
+                src={mediaSrc(inputPath)}
+                controls
+                preload="auto"
+                onError={() => setPreviewError(true)}
+                onLoadedMetadata={(event) => {
+                  setPreviewError(false)
+                  const video = event.currentTarget
+                  if (video.currentTime < 0.05) video.currentTime = Math.min(0.1, video.duration / 2)
+                }}
+              />
+              {captions && frame.height > 0 ? (
+                <div
+                  className={styles.caption}
+                  style={{ fontSize: Math.round(Math.min(frame.width, frame.height) * 0.046 * captionScale) }}
+                >
+                  знаю, что я <span className={styles.captionWord}>приду</span>
+                </div>
+              ) : null}
+            </div>
+            {previewError ? <p className={styles.error}>Не удалось открыть превью этого файла</p> : null}
+            {showProgress ? (
+              <CutProgress phase={phase} stages={stages} progress={progress} startedAt={startedAt} />
+            ) : null}
+          </div>
 
           <div className={styles.column}>
         <section className={styles.card}>
           <div className={styles.settings} data-locked={running} inert={running ? true : undefined}>
-          {inputPath ? (
-            <div>
-              <p className={styles.fileName}>{fileLabel(inputPath)}</p>
-              <p className={styles.meta}>{outputPath}</p>
-            </div>
-          ) : (
-            <div>
-              <p className={styles.fileName}>Нет видео</p>
-              <p className={styles.meta}>Выбери запись, которую нужно ужать.</p>
-            </div>
-          )}
+          <div>
+            <p className={styles.fileName}>{fileLabel(inputPath)}</p>
+            <p className={styles.meta}>{outputPath}</p>
+          </div>
 
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Резать паузы длиннее</span>
-            <span className={styles.row}>
+          <div className={styles.group}>
+            <span className={styles.groupTitle}>Тишина</span>
+            <label className={styles.toggle}>
+              <span className={styles.toggleText}>
+                <span className={styles.toggleTitle}>Вырезать паузы</span>
+                <span className={styles.meta}>
+                  {cutSilence ? 'Склейка резким кадром' : 'Пока выключено, ролик остаётся целиком'}
+                </span>
+              </span>
               <input
-                className={styles.range}
-                type="range"
-                min={0.3}
-                max={1.2}
-                step={0.1}
-                value={minSilenceSeconds}
-                onChange={(event) => setMinSilenceSeconds(Number(event.target.value))}
+                className={styles.switch}
+                type="checkbox"
+                role="switch"
+                checked={cutSilence}
+                onChange={(event) => setCutSilence(event.target.checked)}
               />
-              <span className={styles.value}>{minSilenceSeconds.toFixed(1)} с</span>
-            </span>
-          </label>
+            </label>
+            {cutSilence ? (
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Резать паузы длиннее</span>
+                <span className={styles.row}>
+                  <input
+                    className={styles.range}
+                    type="range"
+                    min={0.3}
+                    max={1.2}
+                    step={0.1}
+                    value={minSilenceSeconds}
+                    onChange={(event) => setMinSilenceSeconds(Number(event.target.value))}
+                  />
+                  <span className={styles.value}>{minSilenceSeconds.toFixed(1)} с</span>
+                </span>
+              </label>
+            ) : null}
+          </div>
 
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Язык речи</span>
-            <select
-              className={styles.select}
-              value={language}
-              onChange={(event) => {
-                const next = event.target.value
-                if (next === 'ru' || next === 'en' || next === 'auto') setLanguage(next)
-              }}
-            >
-              <option value="ru">Русский</option>
-              <option value="en">English</option>
-              <option value="auto">Определить</option>
-            </select>
-          </label>
+          <div className={styles.group}>
+            <span className={styles.groupTitle}>Субтитры</span>
+            <label className={styles.toggle}>
+              <span className={styles.toggleText}>
+                <span className={styles.toggleTitle}>Вшить субтитры</span>
+                <span className={styles.meta}>Слово подсвечивается по ходу речи</span>
+              </span>
+              <input
+                className={styles.switch}
+                type="checkbox"
+                role="switch"
+                checked={captions}
+                onChange={(event) => setCaptions(event.target.checked)}
+              />
+            </label>
+            {captions ? (
+              <>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Размер</span>
+                  <span className={styles.row}>
+                    <input
+                      className={styles.range}
+                      type="range"
+                      min={0.7}
+                      max={1.5}
+                      step={0.1}
+                      value={captionScale}
+                      onChange={(event) => setCaptionScale(Number(event.target.value))}
+                    />
+                    <span className={styles.value}>{Math.round(captionScale * 100)}%</span>
+                  </span>
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Язык речи</span>
+                  <select
+                    className={styles.select}
+                    value={language}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      if (next === 'ru' || next === 'en' || next === 'auto') setLanguage(next)
+                    }}
+                  >
+                    <option value="ru">Русский</option>
+                    <option value="en">English</option>
+                    <option value="auto">Определить</option>
+                  </select>
+                </label>
+              </>
+            ) : null}
+          </div>
 
           <CutEnhancements
             value={enhancements}
             disabled={false}
+            captionsOn={captions}
             onChange={setEnhancements}
             onChooseMusic={() => void chooseMusic()}
           />
@@ -205,11 +318,9 @@ export function CutScreen() {
             </button>
           </div>
 
-          {inputPath ? (
-            <button className={styles.link} type="button" onClick={() => void chooseOutput()}>
-              Изменить папку сохранения
-            </button>
-          ) : null}
+          <button className={styles.link} type="button" onClick={() => void chooseOutput()}>
+            Изменить папку сохранения
+          </button>
           {phase === 'error' ? <p className={styles.error}>{error}</p> : null}
           {phase === 'done' && resultPath ? (
             <button className={styles.link} type="button" onClick={() => void window.cut.reveal(resultPath)}>
@@ -226,6 +337,7 @@ export function CutScreen() {
         </section>
           </div>
         </div>
+        )}
       </div>
     </main>
   )

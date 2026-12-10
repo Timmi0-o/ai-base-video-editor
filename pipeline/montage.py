@@ -60,15 +60,22 @@ def chunk_graph(chunk, info, zoom, color, overlay_shift):
     joined = "".join(f"[v{index}][a{index}]" for index in range(len(chunk["segments"])))
     parts.append(f"{joined}concat=n={len(chunk['segments'])}:v=1:a=1[vraw][aout]")
     parts.append(f"[vraw]{color},format=yuv420p[vc]" if color else "[vraw]null[vc]")
-    parts.append(f"[1:v]trim=start={overlay_shift:.6f},setpts=PTS-STARTPTS[ov]")
-    parts.append("[vc][ov]overlay=0:H-h:eof_action=pass:format=auto,format=yuv420p[vout]")
+    if overlay_shift is None:
+        parts.append("[vc]null[vout]")
+    else:
+        parts.append(f"[1:v]trim=start={overlay_shift:.6f},setpts=PTS-STARTPTS[ov]")
+        parts.append("[vc][ov]overlay=0:H-h:eof_action=pass:format=auto,format=yuv420p[vout]")
     return ";\n".join(parts)
 
 
 def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress):
     seek = max(0.0, chunk["segments"][0][0] - SEEK_MARGIN)
     span = chunk["segments"][-1][1] - seek + SEEK_MARGIN
-    frames, shift = captions.overlay_for(chunk["index"])
+    overlay = []
+    shift = None
+    if captions is not None:
+        frames, shift = captions.overlay_for(chunk["index"])
+        overlay = ["-framerate", f"{captions.fps:.6f}", "-pattern_type", "glob", "-i", str(frames / "*.png")]
     run(
         [
             FFMPEG,
@@ -80,12 +87,7 @@ def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress):
             f"{span:.3f}",
             "-i",
             str(source),
-            "-framerate",
-            f"{captions.fps:.6f}",
-            "-pattern_type",
-            "glob",
-            "-i",
-            str(frames / "*.png"),
+            *overlay,
             "-filter_complex",
             chunk_graph(chunk, info, zoom, color, shift),
             "-map",
@@ -119,13 +121,17 @@ def render_montage(source, chunks, work, info, zoom, color, captions):
     paths = []
 
     def report(done):
+        if captions is None:
+            progress(done / total)
+            return
         progress((captions.fraction + done / total) / 2)
 
     for chunk in chunks:
         index = chunk["index"]
-        if not captions.ready[index].is_set():
-            status("Рисую субтитры")
-        captions.wait(index, lambda: report(index))
+        if captions is not None:
+            if not captions.ready[index].is_set():
+                status("Рисую субтитры")
+            captions.wait(index, lambda: report(index))
         status(f"Собираю фрагмент {index + 1} из {total}")
         path = folder / f"chunk_{index:03d}.mov"
         render_chunk(source, chunk, path, info, zoom, color, captions, lambda fraction: report(index + fraction))

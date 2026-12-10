@@ -37,7 +37,7 @@ def code_digest():
 class CaptionPieces:
     """One folder of PNG frames per montage chunk, cached between runs."""
 
-    def __init__(self, words, info, duration, chunks, work):
+    def __init__(self, words, info, duration, chunks, work, font_scale):
         self.fps = min(1 / frame_seconds(info["fps"]), CAPTION_FPS_MAX)
         self.props = {
             "words": words,
@@ -45,6 +45,7 @@ class CaptionPieces:
             "videoHeight": info["height"],
             "fps": self.fps,
             "durationInSeconds": duration,
+            "fontScale": font_scale,
         }
         self.work = work
         self.root = frames_dir(digest("captions", self.props, code_digest()))

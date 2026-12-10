@@ -70,9 +70,11 @@ python3 pipeline/edit.py \
   --music /path/to/music.mp3
 ```
 
-- `--min-silence` — минимальная длина паузы (0.2–3.0 с);
+- `--min-silence` — если передан, вырезает паузы длиннее этого порога (0.2–3.0 с). Без флага ролик не режется;
+- `--no-captions` — собрать без субтитров;
+- `--caption-scale` — размер субтитров, 1 это обычный (от 0.6 до 1.8);
 - `--language` — `ru`, `en` или `auto`;
-- `--look` — `none`, `film`, `warm`, `cool`;
+- `--look` — `none`, `clean`, `film`, `sunset`, `warm`, `cool`, `fade`, `vivid`;
 - `--preview-seconds 60` — собрать только начало исходника (кнопка «Проба 1 мин»);
 - флаги улучшений можно не передавать.
 

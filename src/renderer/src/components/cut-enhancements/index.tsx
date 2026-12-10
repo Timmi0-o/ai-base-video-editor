@@ -29,11 +29,12 @@ const looks: { value: ICutLook; label: string }[] = [
 interface ICutEnhancementsProps {
   value: ICutEnhancements
   disabled: boolean
+  captionsOn: boolean
   onChange: (next: ICutEnhancements) => void
   onChooseMusic: () => void
 }
 
-export function CutEnhancements({ value, disabled, onChange, onChooseMusic }: ICutEnhancementsProps) {
+export function CutEnhancements({ value, disabled, captionsOn, onChange, onChooseMusic }: ICutEnhancementsProps) {
   return (
     <div className={styles.group}>
       <span className={styles.heading}>Улучшения</span>
@@ -48,8 +49,8 @@ export function CutEnhancements({ value, disabled, onChange, onChooseMusic }: IC
             className={styles.switch}
             type="checkbox"
             role="switch"
-            checked={value[toggle.key]}
-            disabled={disabled}
+            checked={toggle.key === 'keywords' && !captionsOn ? false : value[toggle.key]}
+            disabled={disabled || (toggle.key === 'keywords' && !captionsOn)}
             onChange={(event) => onChange({ ...value, [toggle.key]: event.target.checked })}
           />
         </label>

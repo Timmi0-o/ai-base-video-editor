@@ -1,8 +1,16 @@
 import { spawn, type ChildProcess } from 'child_process'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync } from 'fs'
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
+import { createReadStream, existsSync, statSync } from 'fs'
 import path from 'path'
+import { Readable } from 'stream'
 import type { ICutEnhancements, ICutProgress, ICutRequest, ICutStage } from '../shared/i-cut'
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'media',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true }
+  }
+])
 
 const languages = new Set(['ru', 'en', 'auto'])
 const looks = new Set(['none', 'clean', 'film', 'sunset', 'warm', 'cool', 'fade', 'vivid'])
@@ -84,10 +92,16 @@ function isCutRequest(value: unknown): value is ICutRequest {
   if (!value || typeof value !== 'object') return false
   const language = field(value, 'language')
   const previewSeconds = field(value, 'previewSeconds')
+  const captionScale = field(value, 'captionScale')
   return (
     typeof field(value, 'inputPath') === 'string' &&
     typeof field(value, 'outputPath') === 'string' &&
+    typeof field(value, 'cutSilence') === 'boolean' &&
     typeof field(value, 'minSilenceSeconds') === 'number' &&
+    typeof field(value, 'captions') === 'boolean' &&
+    typeof captionScale === 'number' &&
+    captionScale >= 0.6 &&
+    captionScale <= 1.8 &&
     typeof language === 'string' &&
     languages.has(language) &&
     (previewSeconds === null || (typeof previewSeconds === 'number' && previewSeconds > 0)) &&
@@ -127,10 +141,10 @@ function runCut(request: ICutRequest): Promise<void> {
         request.inputPath,
         '--output',
         request.outputPath,
-        '--min-silence',
-        String(request.minSilenceSeconds),
         '--language',
         request.language,
+        ...(request.cutSilence ? ['--min-silence', String(request.minSilenceSeconds)] : []),
+        ...(request.captions ? ['--caption-scale', String(request.captionScale)] : ['--no-captions']),
         ...enhancementArgs(request.enhancements),
         ...(request.previewSeconds ? ['--preview-seconds', String(request.previewSeconds)] : [])
       ],
@@ -193,7 +207,50 @@ function runCut(request: ICutRequest): Promise<void> {
   })
 }
 
+function mediaType(filePath: string): string {
+  const types: Record<string, string> = {
+    '.mp4': 'video/mp4',
+    '.m4v': 'video/mp4',
+    '.mov': 'video/quicktime',
+    '.mkv': 'video/x-matroska',
+    '.webm': 'video/webm'
+  }
+  return types[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream'
+}
+
+function mediaResponse(filePath: string, request: Request): Response {
+  if (!existsSync(filePath)) return new Response(null, { status: 404 })
+  const size = statSync(filePath).size
+  const range = request.headers.get('range')
+  const match = range ? /bytes=(\d*)-(\d*)/.exec(range) : null
+  let start = 0
+  let end = Math.max(0, size - 1)
+  if (match) {
+    start = match[1] ? Number(match[1]) : 0
+    end = match[2] ? Number(match[2]) : end
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+      return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
+    }
+    end = Math.min(end, size - 1)
+  }
+  const stream = createReadStream(filePath, { start, end })
+  const headers = new Headers({
+    'Accept-Ranges': 'bytes',
+    'Content-Length': String(end - start + 1),
+    'Content-Type': mediaType(filePath)
+  })
+  if (match) headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
+  // Node's ReadableStream and the DOM one are the same object at runtime, but the types do not overlap.
+  const body: BodyInit = Readable.toWeb(stream) as BodyInit
+  return new Response(body, { status: match ? 206 : 200, headers })
+}
+
 app.whenReady().then(() => {
+  protocol.handle('media', (request) => {
+    const filePath = decodeURIComponent(new URL(request.url).pathname)
+    return mediaResponse(filePath, request)
+  })
+
   ipcMain.handle('cut:select-video', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Выбери видео',

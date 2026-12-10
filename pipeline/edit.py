@@ -229,7 +229,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--min-silence", type=float, default=0.5)
+    parser.add_argument("--min-silence", type=float)
+    parser.add_argument("--no-captions", action="store_true")
+    parser.add_argument("--caption-scale", type=float, default=1.0)
     parser.add_argument("--language", default="ru")
     parser.add_argument("--clean-audio", action="store_true")
     parser.add_argument("--auto-color", action="store_true")
@@ -245,8 +247,10 @@ def main():
     output = Path(args.output)
     if not source.is_file():
         fail("Видео не найдено")
-    if args.min_silence < 0.2 or args.min_silence > 3:
+    if args.min_silence is not None and (args.min_silence < 0.2 or args.min_silence > 3):
         fail("Слишком странный порог паузы")
+    if args.caption_scale < 0.6 or args.caption_scale > 1.8:
+        fail("Слишком странный размер субтитров")
     music = Path(args.music) if args.music else None
     if music and not music.is_file():
         fail("Файл музыки не найден")
@@ -259,54 +263,58 @@ def main():
         status("Читаю видео")
         info = probe(source)
         if not info["has_audio"]:
-            fail("В видео нет звука, паузы не из чего вырезать")
+            fail("В видео нет звука")
         limit = None
         if args.preview_seconds and args.preview_seconds < info["duration"]:
             limit = args.preview_seconds
             info["duration"] = limit
 
-        status("Извлекаю звук")
+        need_words = not args.no_captions
         audio = work / "audio.wav"
-        run(
-            [
-                FFMPEG,
-                "-y",
-                "-i",
-                str(source),
-                *(["-t", f"{limit:.3f}"] if limit else []),
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-c:a",
-                "pcm_s16le",
-                str(audio),
-            ],
-            "звук",
-            info["duration"],
-        )
+        if need_words or args.min_silence is not None:
+            status("Извлекаю звук")
+            run(
+                [
+                    FFMPEG,
+                    "-y",
+                    "-i",
+                    str(source),
+                    *(["-t", f"{limit:.3f}"] if limit else []),
+                    "-vn",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    "-c:a",
+                    "pcm_s16le",
+                    str(audio),
+                ],
+                "звук",
+                info["duration"],
+            )
 
-        stage("silence")
-        status("Ищу паузы")
-        segments = speech_segments(detect_silences(audio, args.min_silence), info["duration"])
-        if not segments:
-            fail("Не нашёл речь, которую можно оставить")
+        if args.min_silence is not None:
+            stage("silence")
+            status("Ищу паузы")
+            segments = speech_segments(detect_silences(audio, args.min_silence), info["duration"])
+            if not segments:
+                fail("Не нашёл речь, которую можно оставить")
+        else:
+            segments = [[0.0, info["duration"]]]
         segments = snap_segments(segments, info["fps"])
-
-        stage("speech")
-        words = map_words(recognize(source, audio, args.language, limit), segments)
-        if not words:
-            fail("Речь не распозналась, субтитры не из чего собрать")
-
-        if args.keywords:
-            stage("keywords")
-            words = mark_keywords(words)
 
         duration = sum(end - start for start, end in segments)
         chunks = plan_chunks(segments)
-        captions = CaptionPieces(words, info, duration, chunks, work)
-        captions.start()
+        if need_words:
+            stage("speech")
+            words = map_words(recognize(source, audio, args.language, limit), segments)
+            if not words:
+                fail("Речь не распозналась, субтитры не из чего собрать")
+            if args.keywords:
+                stage("keywords")
+                words = mark_keywords(words)
+            captions = CaptionPieces(words, info, duration, chunks, work, args.caption_scale)
+            captions.start()
         if args.auto_color or args.look != "none":
             stage("color")
         color = build_color_filter(source, segments, work, args.auto_color, args.look)

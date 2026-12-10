@@ -11,4 +11,5 @@ export interface ICaptionsProps extends Record<string, unknown> {
   videoHeight: number
   fps: number
   durationInSeconds: number
+  fontScale: number
 }

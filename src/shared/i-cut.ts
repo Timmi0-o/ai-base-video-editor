@@ -12,7 +12,10 @@ export interface ICutEnhancements {
 export interface ICutRequest {
   inputPath: string
   outputPath: string
+  cutSilence: boolean
   minSilenceSeconds: number
+  captions: boolean
+  captionScale: number
   language: 'ru' | 'en' | 'auto'
   enhancements: ICutEnhancements
   previewSeconds: number | null

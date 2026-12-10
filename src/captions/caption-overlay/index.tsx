@@ -43,12 +43,12 @@ function activeIndex(line: ICaptionLine, time: number): number {
   return index
 }
 
-export function CaptionOverlay({ words, videoWidth, videoHeight }: ICaptionsProps) {
+export function CaptionOverlay({ words, videoWidth, videoHeight, fontScale }: ICaptionsProps) {
   const ready = useCaptionFont()
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
   const base = Math.min(videoWidth, videoHeight)
-  const fontSize = Math.round(base * 0.046)
+  const fontSize = Math.round(base * 0.046 * fontScale)
   const padX = fontSize * 0.42
   const padY = fontSize * 0.24
   const inset = Math.max(4, fontSize * 0.1)
