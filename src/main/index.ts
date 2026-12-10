@@ -50,6 +50,26 @@ function pipelineScript(name: string): string {
   return path.join(path.resolve(import.meta.dirname, '../..'), 'pipeline', name)
 }
 
+function pythonBinary(): string {
+  if (!app.isPackaged) return 'python3'
+  const candidates = [
+    '/Library/Frameworks/Python.framework/Versions/Current/bin/python3',
+    '/opt/homebrew/bin/python3',
+    '/usr/local/bin/python3'
+  ]
+  return candidates.find((candidate) => existsSync(candidate)) ?? 'python3'
+}
+
+function commandEnv(): NodeJS.ProcessEnv {
+  if (!app.isPackaged) return process.env
+  const prefix = [
+    '/Library/Frameworks/Python.framework/Versions/Current/bin',
+    '/opt/homebrew/bin',
+    '/usr/local/bin'
+  ]
+  return { ...process.env, PATH: [...prefix, process.env.PATH ?? ''].join(':') }
+}
+
 function pipelinePath(): string {
   return pipelineScript('edit.py')
 }
@@ -58,7 +78,7 @@ function runPythonJson<T>(scriptName: string, args: string[], parse: (raw: unkno
   const script = pipelineScript(scriptName)
   if (!existsSync(script)) return Promise.reject(new Error(`Не найден скрипт ${scriptName}`))
   return new Promise((resolve, reject) => {
-    const child = spawn('python3', [script, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(pythonBinary(), [script, ...args], { env: commandEnv(), stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
     child.stdout?.setEncoding('utf8')
@@ -388,7 +408,7 @@ function runCut(request: ICutRequest): Promise<void> {
       transcriptFile = null
     }
     const child = spawn(
-      'python3',
+      pythonBinary(),
       [
         script,
         '--input',
@@ -441,7 +461,7 @@ function runCut(request: ICutRequest): Promise<void> {
         ...(typeof request.clipStart === 'number' ? ['--clip-start', String(request.clipStart)] : []),
         ...(typeof request.clipEnd === 'number' ? ['--clip-end', String(request.clipEnd)] : [])
       ],
-      { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
+      { detached: true, env: commandEnv(), stdio: ['ignore', 'pipe', 'pipe'] }
     )
     cutProcess = child
 

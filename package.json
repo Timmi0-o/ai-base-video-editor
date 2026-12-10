@@ -7,13 +7,38 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "preview": "electron-vite preview"
+    "preview": "electron-vite preview",
+    "dist:mac": "electron-vite build && electron-builder --mac dir"
+  },
+  "build": {
+    "appId": "local.narezka",
+    "productName": "Нарезка",
+    "executableName": "narezka",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "pipeline/**/*",
+      "scripts/**/*",
+      "src/captions/**/*",
+      "src/shared/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "mac": {
+      "identity": null,
+      "target": [{ "target": "dir", "arch": ["arm64"] }]
+    }
   },
   "devDependencies": {
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.2",
     "electron": "^39.2.7",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^5.0.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.0"
