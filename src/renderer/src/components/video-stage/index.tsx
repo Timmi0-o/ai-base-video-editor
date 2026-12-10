@@ -23,7 +23,7 @@ import { SilenceTimeline } from '@/components/silence-timeline'
 import type { IEditorSettings } from '@/utils/editor-settings'
 import { formatDuration } from '@/utils/format-time'
 import { mediaSrc } from '@/utils/media-src'
-import { previewSegments, previewZoom, snapToKept, hookWindow, playbackOrder, type IPreviewSpan } from '@/utils/preview-edit'
+import { previewSegments, previewZoom, snapToKept, hookWindow, playbackElapsed, playbackOrder, type IPreviewSpan } from '@/utils/preview-edit'
 import styles from './video-stage.module.css'
 
 interface IVideoStageProps {
@@ -38,6 +38,21 @@ interface IVideoStageProps {
   onTimeChange: (seconds: number) => void
   onPlayingChange: (playing: boolean) => void
   onSeek: (seconds: number) => void
+}
+
+const MUSIC_FADE = 1.5
+const VOICE_DUCK = 0.4
+
+function speechDuck(analysis: ISilenceAnalysis | null, time: number, minSilence: number): number {
+  if (!analysis) return VOICE_DUCK
+  const quiet = analysis.silences.some(([start, end]) => end - start >= minSilence && time >= start && time < end)
+  return quiet ? 1 : VOICE_DUCK
+}
+
+function musicFade(elapsed: number, total: number): number {
+  const fadeIn = Math.min(1, elapsed / MUSIC_FADE)
+  const fadeOut = total <= 0 ? 1 : Math.min(1, Math.max(0, total - elapsed) / MUSIC_FADE)
+  return Math.min(fadeIn, fadeOut)
 }
 
 function isTextEntry(target: EventTarget | null): boolean {
@@ -67,6 +82,14 @@ export function VideoStage({
   const [previewError, setPreviewError] = useState(false)
   const [liveTime, setLiveTime] = useState<number | null>(null)
   const blurRef = useRef<HTMLVideoElement>(null)
+  const musicRef = useRef<HTMLAudioElement>(null)
+  const duckRef = useRef(1)
+  const musicPath = settings.enhancements.musicPath
+  const musicVolume = settings.enhancements.musicVolume
+  const musicMix = useRef({ path: musicPath, volume: musicVolume, muted })
+  musicMix.current = { path: musicPath, volume: musicVolume, muted }
+  const silenceRef = useRef({ analysis, minSilence: settings.minSilenceSeconds })
+  silenceRef.current = { analysis, minSilence: settings.minSilenceSeconds }
   const vertical = settings.aspect === '9:16'
   const shownTime = liveTime ?? currentTime
   const sourceDuration = analysis && analysis.duration > 0 ? analysis.duration : duration
@@ -120,6 +143,7 @@ export function VideoStage({
     const video = videoRef.current
     if (!playing || !video) {
       setLiveTime(null)
+      musicRef.current?.pause()
       return
     }
     let frameId = 0
@@ -149,6 +173,27 @@ export function VideoStage({
         setHookCopy(playIndexRef.current < hookCount)
       }
       setLiveTime(video.currentTime)
+      try {
+        const music = musicRef.current
+        const mix = musicMix.current
+        if (music && mix.path) {
+          const elapsed = playbackElapsed(sequence, playIndexRef.current, video.currentTime)
+          const total = sequence.reduce((sum, item) => sum + (item[1] - item[0]), 0)
+          const silence = silenceRef.current
+          const target = speechDuck(silence.analysis, video.currentTime, silence.minSilence)
+          duckRef.current += (target - duckRef.current) * (target < duckRef.current ? 0.4 : 0.08)
+          const loud = mix.volume * duckRef.current * musicFade(elapsed, total)
+          music.volume = mix.muted || video.muted ? 0 : Math.min(1, Math.max(0, loud))
+          if (!music.paused && music.readyState >= 2 && Number.isFinite(music.duration) && music.duration > 0) {
+            const at = elapsed % music.duration
+            if (Math.abs(music.currentTime - at) > 0.45) music.currentTime = at
+          }
+        } else if (music && !music.paused) {
+          music.pause()
+        }
+      } catch {
+        // Сбой дорожки музыки не должен останавливать кадры превью.
+      }
       frameId = window.requestAnimationFrame(tick)
     }
     frameId = window.requestAnimationFrame(tick)
@@ -178,11 +223,24 @@ export function VideoStage({
     return () => observer.disconnect()
   }, [videoRef, inputPath, settings.aspect])
 
+  const startMusic = useCallback(() => {
+    const music = musicRef.current
+    if (!music || !musicMix.current.path) return
+    void music.play().catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    if (!playing || !musicPath) return
+    startMusic()
+  }, [playing, musicPath, startMusic])
+
   const togglePlay = () => {
     const video = videoRef.current
     if (!video) return
-    if (video.paused) void video.play()
-    else video.pause()
+    if (video.paused) {
+      void video.play()
+      startMusic()
+    } else video.pause()
   }
 
   useEffect(() => {
@@ -192,8 +250,10 @@ export function VideoStage({
       if (!video) return
       if (event.code === 'Space') {
         event.preventDefault()
-        if (video.paused) void video.play()
-        else video.pause()
+        if (video.paused) {
+          void video.play()
+          startMusic()
+        } else video.pause()
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
         const delta = event.key === 'ArrowLeft' ? -5 : 5
@@ -202,7 +262,7 @@ export function VideoStage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [videoRef, seekKept])
+  }, [videoRef, seekKept, startMusic])
 
   const blurFill = vertical && settings.frameFill === 'blur'
   const syncBlur = (video: HTMLVideoElement) => {
@@ -217,6 +277,9 @@ export function VideoStage({
 
   return (
     <div className={styles.stage}>
+      {musicPath ? (
+        <audio ref={musicRef} className={styles.music} src={mediaSrc(musicPath)} loop preload="auto" />
+      ) : null}
       <div className={styles.viewport}>
         <div className={styles.frame} style={frameStyle} data-vertical={vertical} data-fill={blurFill ? 'blur' : 'crop'}>
           {blurFill ? (
@@ -231,6 +294,7 @@ export function VideoStage({
             />
           ) : null}
           <video
+            key={inputPath}
             ref={videoRef}
             className={styles.player}
             style={{

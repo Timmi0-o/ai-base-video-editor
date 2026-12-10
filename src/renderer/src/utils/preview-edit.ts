@@ -166,6 +166,20 @@ export function phraseAround(words: ITranscriptWord[], index: number): IPreviewS
   return [start, end]
 }
 
+export function playbackElapsed(order: IPreviewSpan[], index: number, sourceTime: number): number {
+  if (order.length === 0) return 0
+  const at = Math.min(Math.max(0, index), order.length - 1)
+  let elapsed = 0
+  for (let cursor = 0; cursor < at; cursor += 1) {
+    const span = order[cursor]
+    elapsed += span[1] - span[0]
+  }
+  const span = order[at]
+  if (!span) return elapsed
+  const into = Math.min(Math.max(0, sourceTime - span[0]), span[1] - span[0])
+  return elapsed + into
+}
+
 export function playbackOrder(segments: IPreviewSpan[], window: IPreviewSpan | null, minTotal: number): IPreviewSpan[] {
   if (!window || segments.length === 0) return segments
   const [start, end] = window
