@@ -21,6 +21,7 @@ export interface ICaptionsProps extends Record<string, unknown> {
   activeTextColor: string
   textColor: string
   keywordColor: string
+  alignX?: number
 }
 
 export interface IIntroProps extends Record<string, unknown> {

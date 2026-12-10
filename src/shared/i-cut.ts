@@ -39,6 +39,7 @@ export interface ICutRequest {
   captionLayout: ICaptionLayout
   captionAnimation: ICaptionAnimation
   captionPosition: number
+  captionOffsetX: number
   captionAccentColor: string
   captionActiveTextColor: string
   captionTextColor: string

@@ -125,6 +125,19 @@ export function CaptionsTab({ settings, onChange, onEnhancementsChange }: IInspe
               formatValue={(value) => `${Math.round(value * 100)}%`}
               onValueChange={(value) => onChange({ captionPositionVertical: sliderNumber(value) })}
             />
+            <Slider
+              label="Сдвиг влево и вправо"
+              min={-0.35}
+              max={0.35}
+              step={0.01}
+              value={settings.captionOffsetX}
+              formatValue={(value) => {
+                const amount = Math.round(Math.abs(value) * 100)
+                if (amount === 0) return 'Центр'
+                return value < 0 ? `Влево ${amount}%` : `Вправо ${amount}%`
+              }}
+              onValueChange={(value) => onChange({ captionOffsetX: sliderNumber(value) })}
+            />
           </section>
 
           <section className={styles.section}>

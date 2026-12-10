@@ -354,6 +354,7 @@ def main():
     parser.add_argument("--caption-layout", choices=CAPTION_LAYOUTS, default="line")
     parser.add_argument("--caption-animation", choices=CAPTION_ANIMATIONS, default="rise")
     parser.add_argument("--caption-position", type=float, default=0.08)
+    parser.add_argument("--caption-offset-x", type=float, default=0.0)
     parser.add_argument("--caption-accent", default="#4F46E5")
     parser.add_argument("--caption-active-text", default="#FFFFFF")
     parser.add_argument("--caption-text", default="#FFFFFF")
@@ -395,6 +396,8 @@ def main():
         fail("Слишком странный размер субтитров")
     if args.caption_position < 0.04 or args.caption_position > 0.55:
         fail("Слишком странная высота субтитров")
+    if args.caption_offset_x < -0.4 or args.caption_offset_x > 0.4:
+        fail("Слишком странный сдвиг субтитров")
     caption_colors = (args.caption_accent, args.caption_active_text, args.caption_text, args.caption_keyword)
     if any(not HEX_COLOR.match(color) for color in caption_colors):
         fail("Неверный цвет субтитров")
@@ -551,6 +554,7 @@ def main():
                 args.caption_keyword,
                 args.caption_layout,
                 args.caption_animation,
+                args.caption_offset_x,
             )
             captions.start()
         if args.auto_color or args.look != "none":

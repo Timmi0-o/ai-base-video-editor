@@ -100,6 +100,7 @@ function readSettings(raw: Record<string, unknown>): IEditorSettings {
     captionAnimation: captionAnimation(raw.captionAnimation),
     captionPosition: numberIn(raw.captionPosition, base.captionPosition, 0.04, 0.55),
     captionPositionVertical: numberIn(raw.captionPositionVertical, base.captionPositionVertical, 0.04, 0.55),
+    captionOffsetX: numberIn(raw.captionOffsetX, base.captionOffsetX, -0.4, 0.4),
     captionAccentColor: typeof raw.captionAccentColor === 'string' ? raw.captionAccentColor : base.captionAccentColor,
     captionActiveTextColor:
       typeof raw.captionActiveTextColor === 'string' ? raw.captionActiveTextColor : base.captionActiveTextColor,

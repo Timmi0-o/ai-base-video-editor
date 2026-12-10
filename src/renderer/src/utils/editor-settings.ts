@@ -19,6 +19,7 @@ export const DEFAULT_EDITOR_SETTINGS: IEditorSettings = {
   captionAnimation: 'rise',
   captionPosition: 0.08,
   captionPositionVertical: 0.24,
+  captionOffsetX: 0,
   captionAccentColor: '#4F46E5',
   captionActiveTextColor: '#FFFFFF',
   captionTextColor: '#FFFFFF',

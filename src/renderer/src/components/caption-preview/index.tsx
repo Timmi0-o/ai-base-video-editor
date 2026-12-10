@@ -22,6 +22,7 @@ interface ICaptionPreviewProps {
   layout: ICaptionLayout
   animation: ICaptionAnimation
   position: number
+  offsetX: number
   accentColor: string
   activeTextColor: string
   textColor: string
@@ -42,6 +43,7 @@ export function CaptionPreview({
   layout,
   animation,
   position,
+  offsetX,
   accentColor,
   activeTextColor,
   textColor,
@@ -151,6 +153,7 @@ export function CaptionPreview({
           key={line ? `${line.start}-${layout}-${animation}-${style}` : `sample-${layout}-${animation}-${style}`}
           style={{
             bottom: `${position * 100}%`,
+            left: `calc(50% + ${offsetX * 100}%)`,
             fontSize,
             color: textColor,
             WebkitTextStroke: isOutlineStroke ? `${strokeWidth}px rgba(0, 0, 0, 0.92)` : undefined,

@@ -20,7 +20,8 @@ const defaultProps: ICaptionsProps = {
   accentColor: '#4F46E5',
   activeTextColor: '#FFFFFF',
   textColor: '#FFFFFF',
-  keywordColor: '#FCD34D'
+  keywordColor: '#FCD34D',
+  alignX: 0
 }
 
 const defaultIntroProps: IIntroProps = {

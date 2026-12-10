@@ -63,7 +63,8 @@ export function CaptionOverlay({
   accentColor = DEFAULT_ACCENT,
   activeTextColor = DEFAULT_TEXT,
   textColor = DEFAULT_TEXT,
-  keywordColor = DEFAULT_KEYWORD
+  keywordColor = DEFAULT_KEYWORD,
+  alignX = 0
 }: ICaptionsProps) {
   const ready = useCaptionFont()
   const frame = useCurrentFrame()
@@ -113,6 +114,7 @@ export function CaptionOverlay({
 
   return (
     <AbsoluteFill style={{ justifyContent: 'flex-end', alignItems: 'center' }}>
+      <div style={{ transform: `translateX(${alignX * videoWidth}px)` }}>
       <div
         style={{
           position: 'relative',
@@ -190,6 +192,7 @@ export function CaptionOverlay({
             </span>
           )
         })}
+      </div>
       </div>
     </AbsoluteFill>
   )

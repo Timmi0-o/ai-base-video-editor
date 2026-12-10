@@ -272,6 +272,7 @@ function isCutRequest(value: unknown): value is ICutRequest {
   const captionLayout = field(value, 'captionLayout')
   const captionAnimation = field(value, 'captionAnimation')
   const captionPosition = field(value, 'captionPosition')
+  const captionOffsetX = field(value, 'captionOffsetX')
   const captionAccentColor = field(value, 'captionAccentColor')
   const captionActiveTextColor = field(value, 'captionActiveTextColor')
   const captionTextColor = field(value, 'captionTextColor')
@@ -302,6 +303,9 @@ function isCutRequest(value: unknown): value is ICutRequest {
     typeof captionPosition === 'number' &&
     captionPosition >= 0.04 &&
     captionPosition <= 0.55 &&
+    typeof captionOffsetX === 'number' &&
+    captionOffsetX >= -0.4 &&
+    captionOffsetX <= 0.4 &&
     typeof captionAccentColor === 'string' &&
     hexColorPattern.test(captionAccentColor) &&
     typeof captionActiveTextColor === 'string' &&
@@ -419,6 +423,8 @@ function runCut(request: ICutRequest): Promise<void> {
               request.captionAnimation,
               '--caption-position',
               String(request.captionPosition),
+              '--caption-offset-x',
+              String(request.captionOffsetX),
               '--caption-accent',
               request.captionAccentColor,
               '--caption-active-text',
