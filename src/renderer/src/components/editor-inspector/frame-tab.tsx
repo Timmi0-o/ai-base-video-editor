@@ -60,15 +60,25 @@ export function FrameTab({ settings, onChange, onEnhancementsChange }: IInspecto
           })}
         </div>
         {settings.aspect === '9:16' ? (
-          <Slider
-            label="Сдвиг кадра"
-            min={-1}
-            max={1}
-            step={0.05}
-            value={settings.cropX}
-            formatValue={(value) => (value === 0 ? 'Центр' : `${Math.round(value * 100)}%`)}
-            onValueChange={(value) => onChange({ cropX: sliderNumber(value) })}
-          />
+          <>
+            <SettingSwitch
+              label="Размытые края"
+              description="Весь кадр остаётся, пустое место заполняется размытием"
+              isChecked={settings.frameFill === 'blur'}
+              onCheckedChange={(blur) => onChange({ frameFill: blur ? 'blur' : 'crop' })}
+            />
+            {settings.frameFill === 'crop' ? (
+              <Slider
+                label="Сдвиг кадра"
+                min={-1}
+                max={1}
+                step={0.05}
+                value={settings.cropX}
+                formatValue={(value) => (value === 0 ? 'Центр' : `${Math.round(value * 100)}%`)}
+                onValueChange={(value) => onChange({ cropX: sliderNumber(value) })}
+              />
+            ) : null}
+          </>
         ) : null}
       </section>
 

@@ -3,6 +3,7 @@ export type ICaptionStyle = 'pill' | 'outline' | 'shadow' | 'caps' | 'karaoke' |
 export type ICaptionLayout = 'line' | 'reveal' | 'word'
 export type ICaptionAnimation = 'rise' | 'fade' | 'zoom' | 'bounce' | 'slide' | 'none'
 export type ICutAspect = 'original' | '9:16'
+export type IFrameFill = 'crop' | 'blur'
 
 export interface ICutEnhancements {
   cleanAudio: boolean
@@ -43,7 +44,9 @@ export interface ICutRequest {
   captionTextColor: string
   captionKeywordColor: string
   aspect: ICutAspect
+  frameFill: IFrameFill
   cropX: number
+  hook: boolean
   introTitle: string
   introSubtitle: string
   language: 'ru' | 'en' | 'auto'

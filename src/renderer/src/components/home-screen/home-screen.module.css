@@ -5,6 +5,21 @@
   background: var(--app-bg);
 }
 
+.dropCover {
+  position: fixed;
+  inset: 16px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  border: 2px dashed var(--app-text-primary);
+  background: color-mix(in srgb, var(--app-bg) 84%, transparent);
+  color: var(--app-text-primary);
+  font-size: 16px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
 .titlebar {
   flex: none;
   height: var(--topbar-height);

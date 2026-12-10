@@ -227,6 +227,78 @@ def map_words(words, segments):
     return mapped
 
 
+def pick_hook(words, duration):
+    spoken = [
+        word
+        for word in words
+        if isinstance(word, dict) and str(word.get("text", "")).strip() and float(word.get("end", 0)) > float(word.get("start", 0))
+    ]
+    if len(spoken) < 4:
+        return None
+    later = [word for word in spoken if float(word["start"]) >= 8 and float(word["end"]) <= duration - 3]
+    pool = later or spoken
+    best = None
+    best_score = 0
+    for index, word in enumerate(pool):
+        start = float(word["start"])
+        chosen = []
+        for nxt in pool[index:]:
+            if float(nxt["start"]) - start > 5.5:
+                break
+            if chosen and float(nxt["start"]) - float(chosen[-1]["end"]) > 0.8:
+                break
+            chosen.append(nxt)
+            span = float(chosen[-1]["end"]) - start
+            if span < 2.2:
+                continue
+            score = sum(len(str(item.get("text", "")).strip()) for item in chosen)
+            if score > best_score:
+                best_score = score
+                best = (start, float(chosen[-1]["end"]))
+    return best
+
+
+def hook_ranges(segments, words, duration):
+    window = pick_hook(words, duration)
+    if window is None:
+        return []
+    start, end = window
+    hook_parts = []
+    for seg_start, seg_end in segments:
+        left = max(seg_start, start)
+        right = min(seg_end, end)
+        if right - left >= 0.25:
+            hook_parts.append([left, right])
+    if sum(right - left for left, right in hook_parts) < 1.5:
+        return []
+    return hook_parts
+
+
+def srt_stamp(seconds):
+    millis = max(0, int(round(seconds * 1000)))
+    hours, millis = divmod(millis, 3_600_000)
+    minutes, millis = divmod(millis, 60_000)
+    secs, millis = divmod(millis, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def write_srt(words, path):
+    groups = []
+    current = []
+    for word in words:
+        if current and (word["start"] - current[-1]["end"] > 0.55 or word["end"] - current[0]["start"] > 4.4):
+            groups.append(current)
+            current = []
+        current.append(word)
+    if current:
+        groups.append(current)
+    lines = []
+    for index, group in enumerate(groups, start=1):
+        text = " ".join(str(word["text"]).strip() for word in group)
+        lines.append(f"{index}\n{srt_stamp(group[0]['start'])} --> {srt_stamp(group[-1]['end'])}\n{text}\n")
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def recognize(source, audio, language, limit):
     key = digest("speech", WHISPER_MODEL, source_identity(source), language, limit)
     cached = read_json("speech", key)
@@ -280,7 +352,9 @@ def main():
     parser.add_argument("--caption-text", default="#FFFFFF")
     parser.add_argument("--caption-keyword", default="#FCD34D")
     parser.add_argument("--aspect", choices=ASPECTS, default="original")
+    parser.add_argument("--frame-fill", choices=("crop", "blur"), default="crop")
     parser.add_argument("--crop-x", type=float, default=0.0)
+    parser.add_argument("--hook", action="store_true")
     parser.add_argument("--intro-title", default="")
     parser.add_argument("--intro-subtitle", default="")
     parser.add_argument("--language", default="ru")
@@ -343,7 +417,7 @@ def main():
         transcript_path = Path(args.transcript_file) if args.transcript_file else None
         if transcript_path and not transcript_path.is_file():
             fail("Файл правок текста не найден")
-        need_whisper = (need_words or args.cut_fillers) and transcript_path is None
+        need_whisper = (need_words or args.cut_fillers or args.hook) and transcript_path is None
         audio = work / "audio.wav"
         if need_whisper or args.min_silence is not None:
             status("Извлекаю звук")
@@ -423,13 +497,26 @@ def main():
                 fail("В выбранном диапазоне клипа нет видео")
             segments = clipped
         segments = snap_segments(segments, info["fps"])
+        hook_parts = hook_ranges(segments, raw_words or [], info["duration"]) if args.hook and raw_words else []
+        if hook_parts:
+            status("Ставлю сильную фразу в начало")
+            segments = hook_parts + segments
 
         duration = sum(end - start for start, end in segments)
         chunks = plan_chunks(segments)
         out_w, out_h = output_dimensions(info, args.aspect)
         out_info = {**info, "width": out_w, "height": out_h}
         if need_words:
-            words = map_words(raw_words or [], segments)
+            if hook_parts:
+                body = segments[len(hook_parts) :]
+                shift = sum(end - start for start, end in hook_parts)
+                words = map_words(raw_words or [], hook_parts)
+                for word in map_words(raw_words or [], body):
+                    word["start"] += shift
+                    word["end"] += shift
+                    words.append(word)
+            else:
+                words = map_words(raw_words or [], segments)
             if not words:
                 fail("Речь не распозналась, субтитры не из чего собрать")
             if args.keywords:
@@ -474,10 +561,15 @@ def main():
             args.aspect,
             args.crop_x,
             intro,
+            args.frame_fill,
         )
         stage("final")
         status("Свожу звук" if args.clean_audio or music or args.audio_fade else "Склеиваю ролик")
         join_chunks(paths, work, output, args.clean_audio, music, duration, args.music_volume, args.audio_fade)
+        if need_words:
+            srt_path = output.with_suffix(".srt")
+            status("Пишу файл субтитров")
+            write_srt(words, srt_path)
         status("Готово")
     except RuntimeError as error:
         fail(str(error))

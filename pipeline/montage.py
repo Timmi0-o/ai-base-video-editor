@@ -174,11 +174,13 @@ def chunk_graph(
     aspect="original",
     crop_x=0.0,
     has_intro=False,
+    frame_fill="crop",
 ):
     rate = info["fps"]
     step = frame_seconds(rate)
     out_w, out_h = output_dimensions(info, aspect)
-    base_crop = aspect_crop_filter(info["width"], info["height"], out_w, out_h, crop_x)
+    use_blur = frame_fill == "blur" and aspect == "9:16"
+    base_crop = "" if use_blur else aspect_crop_filter(info["width"], info["height"], out_w, out_h, crop_x)
     parts = []
     for index, (start, end) in enumerate(chunk["segments"]):
         frames = round((end - start) / step)
@@ -187,17 +189,29 @@ def chunk_graph(
         edge = min(AUDIO_EDGE, length / 3)
         expr = drifts[chunk["offset"] + index] if drifts is not None else ""
         if expr:
-            framed = f"{base_crop}{drift_filter(out_w, out_h, expr, 1 / frame_seconds(rate))}"
+            motion = drift_filter(out_w, out_h, expr, 1 / frame_seconds(rate))
         elif zoom and (chunk["offset"] + index) % 2:
-            framed = f"{base_crop}{zoom_filter(out_w, out_h)}"
+            motion = zoom_filter(out_w, out_h)
         elif base_crop:
-            framed = f"{base_crop},scale={out_w}:{out_h}:flags=lanczos,setsar=1"
+            motion = f"{base_crop},scale={out_w}:{out_h}:flags=lanczos,setsar=1"
         else:
-            framed = ""
-        parts.append(
+            motion = ""
+        trimmed = (
             f"[0:v]trim=start={start:.4f}:end={end + step * 2:.4f},setpts=PTS-STARTPTS,fps={rate},"
-            f"tpad=stop_mode=clone:stop=2,trim=end_frame={frames}{framed},format=yuv420p[v{index}]"
+            f"tpad=stop_mode=clone:stop=2,trim=end_frame={frames}"
         )
+        if use_blur:
+            parts.append(f"{trimmed},split[bg{index}][fg{index}]")
+            parts.append(
+                f"[bg{index}]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
+                f"crop={out_w}:{out_h},boxblur=24:2[bgb{index}]"
+            )
+            parts.append(f"[fg{index}]scale={out_w}:-2[fgf{index}]")
+            parts.append(
+                f"[bgb{index}][fgf{index}]overlay=(W-w)/2:(H-h)/2,setsar=1{motion},format=yuv420p[v{index}]"
+            )
+        else:
+            parts.append(f"{trimmed}{motion},format=yuv420p[v{index}]")
         parts.append(
             f"[0:a]atrim=start={start:.4f}:end={start + length:.4f},asetpts=PTS-STARTPTS,"
             f"aformat=sample_fmts=fltp:channel_layouts=mono:sample_rates={SAMPLE_RATE},"
@@ -235,6 +249,7 @@ def render_chunk(
     aspect="original",
     crop_x=0.0,
     intro=None,
+    frame_fill="crop",
 ):
     seek = max(0.0, chunk["segments"][0][0] - SEEK_MARGIN)
     span = chunk["segments"][-1][1] - seek + SEEK_MARGIN
@@ -261,7 +276,7 @@ def render_chunk(
             str(source),
             *overlay,
             "-filter_complex",
-            chunk_graph(chunk, info, zoom, color, shift, drifts, overlay_y, aspect, crop_x, has_intro),
+            chunk_graph(chunk, info, zoom, color, shift, drifts, overlay_y, aspect, crop_x, has_intro, frame_fill),
             "-map",
             "[vout]",
             "-map",
@@ -298,6 +313,7 @@ def render_montage(
     aspect="original",
     crop_x=0.0,
     intro=None,
+    frame_fill="crop",
 ):
     folder = work / "chunks"
     folder.mkdir()
@@ -331,6 +347,7 @@ def render_montage(
             aspect,
             crop_x,
             intro,
+            frame_fill,
         )
         paths.append(path)
     return paths

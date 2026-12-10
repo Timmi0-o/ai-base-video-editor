@@ -41,6 +41,23 @@
   object-fit: cover;
 }
 
+.frame[data-fill='blur'] .player {
+  position: relative;
+  z-index: 1;
+  object-fit: contain;
+  background: transparent;
+}
+
+.blurPlate {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  object-fit: cover;
+  filter: blur(18px);
+  pointer-events: none;
+}
+
 .error {
   position: absolute;
   inset: auto 12px 12px;

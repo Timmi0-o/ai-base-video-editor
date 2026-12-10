@@ -19,6 +19,9 @@ export interface ICutApi {
   start: (request: ICutRequest) => Promise<void>
   cancel: () => Promise<void>
   reveal: (filePath: string) => Promise<void>
+  loadProject: (inputPath: string) => Promise<unknown>
+  saveProject: (inputPath: string, payload: unknown) => Promise<void>
+  pathForFile: (file: File) => string
   onProgress: (handler: (progress: ICutProgress) => void) => void
 }
 

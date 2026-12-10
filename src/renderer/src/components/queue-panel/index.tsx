@@ -1,4 +1,5 @@
 import { Button } from '@timmi0-o/frontend-core/ui-kit'
+import type { ICutAspect } from '../../../../shared/i-cut'
 import { FolderOpen, Layers, Plus, X } from 'lucide-react'
 import { fileLabel } from '@/utils/file-label'
 import styles from './queue-panel.module.css'
@@ -10,6 +11,7 @@ export interface IQueueItem {
   inputPath: string
   outputPath: string
   status: IQueueStatus
+  aspect?: ICutAspect
   error?: string
 }
 

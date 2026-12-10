@@ -52,6 +52,7 @@ export function VideoStage({
   const [muted, setMuted] = useState(false)
   const [previewError, setPreviewError] = useState(false)
   const [liveTime, setLiveTime] = useState<number | null>(null)
+  const blurRef = useRef<HTMLVideoElement>(null)
   const vertical = settings.aspect === '9:16'
   const shownTime = liveTime ?? currentTime
   const sourceDuration = analysis && analysis.duration > 0 ? analysis.duration : duration
@@ -149,13 +150,32 @@ export function VideoStage({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [videoRef, seekKept])
 
+  const blurFill = vertical && settings.frameFill === 'blur'
+  const syncBlur = (video: HTMLVideoElement) => {
+    const plate = blurRef.current
+    if (!plate || !blurFill) return
+    if (Math.abs(plate.currentTime - video.currentTime) > 0.2) plate.currentTime = video.currentTime
+    if (video.paused) plate.pause()
+    else void plate.play()
+  }
   const ratio = vertical ? 9 / 16 : sourceRatio
   const frameStyle: CSSProperties & Record<'--ratio', number> = { '--ratio': ratio }
 
   return (
     <div className={styles.stage}>
       <div className={styles.viewport}>
-        <div className={styles.frame} style={frameStyle} data-vertical={vertical}>
+        <div className={styles.frame} style={frameStyle} data-vertical={vertical} data-fill={blurFill ? 'blur' : 'crop'}>
+          {blurFill ? (
+            <video
+              ref={blurRef}
+              className={styles.blurPlate}
+              src={mediaSrc(inputPath)}
+              preload="auto"
+              muted
+              playsInline
+              aria-hidden="true"
+            />
+          ) : null}
           <video
             ref={videoRef}
             className={styles.player}
@@ -169,15 +189,21 @@ export function VideoStage({
             muted={muted}
             onClick={togglePlay}
             onError={() => setPreviewError(true)}
-            onPlay={() => {
+            onPlay={(event) => {
               setPlaying(true)
               onPlayingChange(true)
+              syncBlur(event.currentTarget)
             }}
-            onPause={() => {
+            onPause={(event) => {
               setPlaying(false)
               onPlayingChange(false)
+              syncBlur(event.currentTarget)
             }}
-            onTimeUpdate={(event) => onTimeChange(event.currentTarget.currentTime)}
+            onSeeked={(event) => syncBlur(event.currentTarget)}
+            onTimeUpdate={(event) => {
+              onTimeChange(event.currentTarget.currentTime)
+              syncBlur(event.currentTarget)
+            }}
             onLoadedMetadata={(event) => {
               const video = event.currentTarget
               setPreviewError(false)
@@ -231,7 +257,9 @@ export function VideoStage({
             <span className={styles.timecodeTotal}>/ {formatDuration(duration)}</span>
           </span>
           <span className={styles.spacer} />
-          <span className={styles.formatBadge}>{vertical ? '9:16 · 1080×1920' : 'Исходный формат'}</span>
+          <span className={styles.formatBadge}>
+            {vertical ? (blurFill ? '9:16 · размытые края' : '9:16 · 1080×1920') : 'Исходный формат'}
+          </span>
           <Button
             variant="ghost"
             size="sm"

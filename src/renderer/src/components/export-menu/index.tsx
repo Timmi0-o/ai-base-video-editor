@@ -9,6 +9,7 @@ interface IExportMenuProps {
   disabled: boolean
   onExport: () => void
   onPreview: () => void
+  onExportBoth: () => void
   onChooseOutput: () => void
   onReveal: (filePath: string) => void
 }
@@ -19,6 +20,7 @@ export function ExportMenu({
   disabled,
   onExport,
   onPreview,
+  onExportBoth,
   onChooseOutput,
   onReveal
 }: IExportMenuProps) {
@@ -56,6 +58,7 @@ export function ExportMenu({
             }
           >
             <DropdownMenu.Item onClick={onPreview}>Проба — первая минута</DropdownMenu.Item>
+            <DropdownMenu.Item onClick={onExportBoth}>Сразу 16:9 и 9:16</DropdownMenu.Item>
             <DropdownMenu.Item onClick={onChooseOutput}>Изменить место сохранения…</DropdownMenu.Item>
             {resultPath ? (
               <DropdownMenu.Item onClick={() => onReveal(resultPath)}>

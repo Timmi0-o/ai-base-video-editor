@@ -51,6 +51,12 @@ export function CutTab({ settings, onChange, onEnhancementsChange }: IInspectorT
           isChecked={enhancements.cutFillers}
           onCheckedChange={(cutFillers) => onEnhancementsChange({ cutFillers })}
         />
+        <SettingSwitch
+          label="Сильная фраза в начале"
+          description="Короткий кусок из середины встанет первым, затем ролик пойдёт целиком"
+          isChecked={settings.hook}
+          onCheckedChange={(hook) => onChange({ hook })}
+        />
       </section>
 
       <section className={styles.section}>

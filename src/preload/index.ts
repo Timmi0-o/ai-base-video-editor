@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   ICutProgress,
   ICutRequest,
@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('cut', {
   start: (request: ICutRequest): Promise<void> => ipcRenderer.invoke('cut:start', request),
   cancel: (): Promise<void> => ipcRenderer.invoke('cut:cancel'),
   reveal: (filePath: string): Promise<void> => ipcRenderer.invoke('cut:reveal', filePath),
+  loadProject: (inputPath: string): Promise<unknown> => ipcRenderer.invoke('cut:load-project', inputPath),
+  saveProject: (inputPath: string, payload: unknown): Promise<void> =>
+    ipcRenderer.invoke('cut:save-project', inputPath, payload),
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
   onProgress: (handler: (progress: ICutProgress) => void): void => {
     ipcRenderer.removeAllListeners('cut:progress')
     ipcRenderer.on('cut:progress', (_event, progress: ICutProgress) => {

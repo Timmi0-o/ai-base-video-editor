@@ -3,6 +3,7 @@ import type {
   ICaptionLayout,
   ICaptionStyle,
   ICutAspect,
+  IFrameFill,
   ICutEnhancements
 } from '../../../shared/i-cut'
 
@@ -15,12 +16,14 @@ export interface ICutPresetSettings {
   captionLayout: ICaptionLayout
   captionAnimation: ICaptionAnimation
   captionPosition: number
+  aspect: ICutAspect
+  frameFill: IFrameFill
+  cropX: number
+  hook: boolean
   captionAccentColor: string
   captionActiveTextColor: string
   captionTextColor: string
   captionKeywordColor: string
-  aspect: ICutAspect
-  cropX: number
   language: 'ru' | 'en' | 'auto'
   enhancements: Omit<ICutEnhancements, 'musicPath'>
 }
@@ -53,7 +56,9 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionTextColor: '#FFFFFF',
       captionKeywordColor: '#FCD34D',
       aspect: 'original',
+      frameFill: 'crop',
       cropX: 0,
+      hook: false,
       language: 'ru',
       enhancements: {
         cleanAudio: true,
@@ -87,7 +92,9 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionTextColor: '#FFFFFF',
       captionKeywordColor: '#38BDF8',
       aspect: '9:16',
+      frameFill: 'blur',
       cropX: 0,
+      hook: true,
       language: 'ru',
       enhancements: {
         cleanAudio: true,
@@ -121,7 +128,9 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionTextColor: '#FFFFFF',
       captionKeywordColor: '#FCD34D',
       aspect: 'original',
+      frameFill: 'crop',
       cropX: 0,
+      hook: false,
       language: 'ru',
       enhancements: {
         cleanAudio: true,

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'child_process'
+import { createHash } from 'crypto'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
-import { createReadStream, existsSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import os from 'os'
 import path from 'path'
 import { Readable } from 'stream'
@@ -30,6 +31,7 @@ const captionStyles = new Set(['pill', 'outline', 'shadow', 'caps', 'karaoke', '
 const captionLayouts = new Set(['line', 'reveal', 'word'])
 const captionAnimations = new Set(['rise', 'fade', 'zoom', 'bounce', 'slide', 'none'])
 const aspects = new Set(['original', '9:16'])
+const frameFills = new Set(['crop', 'blur'])
 const hexColorPattern = /^#[0-9a-fA-F]{6}$/
 const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'color', 'montage', 'final']
 
@@ -186,6 +188,11 @@ function stopCut(): void {
   }
 }
 
+function projectFile(inputPath: string): string {
+  const name = createHash('sha256').update(inputPath).digest('hex').slice(0, 32)
+  return path.join(app.getPath('userData'), 'projects', `${name}.json`)
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -262,7 +269,9 @@ function isCutRequest(value: unknown): value is ICutRequest {
   const captionTextColor = field(value, 'captionTextColor')
   const captionKeywordColor = field(value, 'captionKeywordColor')
   const aspect = field(value, 'aspect')
+  const frameFill = field(value, 'frameFill')
   const cropX = field(value, 'cropX')
+  const hook = field(value, 'hook')
   const introTitle = field(value, 'introTitle')
   const introSubtitle = field(value, 'introSubtitle')
   return (
@@ -293,7 +302,10 @@ function isCutRequest(value: unknown): value is ICutRequest {
     hexColorPattern.test(captionKeywordColor) &&
     typeof aspect === 'string' &&
     aspects.has(aspect) &&
+    typeof frameFill === 'string' &&
+    frameFills.has(frameFill) &&
     typeof cropX === 'number' &&
+    typeof hook === 'boolean' &&
     cropX >= -1 &&
     cropX <= 1 &&
     typeof introTitle === 'string' &&
@@ -367,8 +379,11 @@ function runCut(request: ICutRequest): Promise<void> {
         request.language,
         '--aspect',
         request.aspect,
+        '--frame-fill',
+        request.frameFill,
         '--crop-x',
         String(request.cropX),
+        ...(request.hook ? ['--hook'] : []),
         ...(request.introTitle.trim()
           ? ['--intro-title', request.introTitle.trim(), '--intro-subtitle', request.introSubtitle.trim()]
           : []),
@@ -542,6 +557,27 @@ app.whenReady().then(() => {
       filters: [{ name: 'MP4', extensions: ['mp4'] }]
     })
     return result.canceled ? null : (result.filePath ?? null)
+  })
+
+  ipcMain.handle('cut:load-project', (_event, inputPath: unknown) => {
+    if (typeof inputPath !== 'string') return null
+    const file = projectFile(inputPath)
+    if (!existsSync(file)) return null
+    try {
+      const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+      if (!raw || typeof raw !== 'object' || field(raw, 'version') !== 1) return null
+      return raw
+    } catch {
+      return null
+    }
+  })
+
+  ipcMain.handle('cut:save-project', (_event, inputPath: unknown, payload: unknown) => {
+    if (typeof inputPath !== 'string' || !payload || typeof payload !== 'object') return
+    if (field(payload, 'version') !== 1) return
+    const file = projectFile(inputPath)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify(payload), 'utf8')
   })
 
   ipcMain.handle('cut:video-info', async (_event, inputPath: unknown): Promise<IVideoInfo> => {

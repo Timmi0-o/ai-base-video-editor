@@ -7,6 +7,7 @@ import type {
   ICutEnhancements,
   ICutProgress,
   ICutRequest,
+  ICutAspect,
   ICutStage,
   ISilenceAnalysis,
   ITranscriptWord,
@@ -32,6 +33,7 @@ import {
   type IEditorSettingsPatch
 } from '@/utils/editor-settings'
 import { fileLabel } from '@/utils/file-label'
+import { readSavedProject, type ISavedProject } from '@/utils/project-store'
 import { formatDuration } from '@/utils/format-time'
 import { BUILTIN_PRESETS, loadCustomPresets, saveCustomPresets, type ICutPreset } from '@/utils/presets'
 import { loadRecentVideos, saveRecentVideos, withRecentVideo, type IRecentVideo } from '@/utils/recent-videos'
@@ -47,7 +49,7 @@ function runStages(settings: IEditorSettings, hasTranscript: boolean): ICutStage
   const { enhancements } = settings
   const stages: ICutStage[] = ['prepare']
   if (settings.cutSilence) stages.push('silence')
-  if ((settings.captions || enhancements.cutFillers) && !hasTranscript) stages.push('speech')
+  if ((settings.captions || enhancements.cutFillers || settings.hook) && !hasTranscript) stages.push('speech')
   if (settings.captions && enhancements.keywords) stages.push('keywords')
   if (enhancements.autoColor || enhancements.look !== 'none') stages.push('color')
   stages.push('montage', 'final')
@@ -103,6 +105,8 @@ export function CutScreen() {
   const [recent, setRecent] = useState<IRecentVideo[]>(() => loadRecentVideos())
   const [queue, setQueue] = useState<IQueueItem[]>([])
   const [isQueueOpen, setIsQueueOpen] = useState(false)
+  const [projectPath, setProjectPath] = useState<string | null>(null)
+  const [dropping, setDropping] = useState(false)
   const cancelQueueRef = useRef(false)
 
   useEffect(() => {
@@ -169,26 +173,114 @@ export function CutScreen() {
     setCurrentTime(seconds)
   }, [])
 
-  const openVideo = (nextPath: string, nextOutput?: string) => {
+  const openVideo = async (nextPath: string, nextOutput?: string) => {
+    setProjectPath(null)
+    const saved = window.cut?.loadProject ? await window.cut.loadProject(nextPath) : null
+    const restored = readSavedProject(saved)
     setInputPath(nextPath)
     setCurrentTime(0)
-    setTranscriptWords(null)
     setTranscriptError('')
-    setInsights(null)
     setInsightsError('')
-    setOutputPath(nextOutput ?? withSuffix(nextPath, '-нарезка', '.mp4'))
     setPhase('idle')
     setProgress(emptyProgress)
     setError('')
+    if (restored) {
+      setSettings(restored.settings)
+      setTranscriptWords(restored.transcriptWords)
+      setInsights(restored.insights)
+      setOutputPath(nextOutput ?? restored.outputPath ?? withSuffix(nextPath, '-нарезка', '.mp4'))
+    } else {
+      setTranscriptWords(null)
+      setInsights(null)
+      setOutputPath(nextOutput ?? withSuffix(nextPath, '-нарезка', '.mp4'))
+    }
+    setProjectPath(nextPath)
     updateRecent((items) => withRecentVideo(items, nextPath))
   }
 
+  useEffect(() => {
+    if (!projectPath || projectPath !== inputPath || !outputPath || !window.cut?.saveProject) return
+    const payload: ISavedProject = { version: 1, settings, transcriptWords, insights, outputPath }
+    const handle = window.setTimeout(() => {
+      void window.cut.saveProject(projectPath, payload)
+    }, 400)
+    return () => window.clearTimeout(handle)
+  }, [projectPath, inputPath, outputPath, settings, transcriptWords, insights])
+
   const closeVideo = () => {
     videoRef.current?.pause()
+    setProjectPath(null)
     setInputPath(null)
     setOutputPath(null)
     setPhase('idle')
   }
+
+  const takeDroppedVideos = (paths: string[]) => {
+    if (paths.length === 0) return
+    if (paths.length === 1) {
+      void openVideo(paths[0])
+      return
+    }
+    const added: IQueueItem[] = paths.map((filePath) => ({
+      id: `${filePath}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      inputPath: filePath,
+      outputPath: withSuffix(filePath, '-нарезка', '.mp4'),
+      status: 'pending'
+    }))
+    setQueue((current) => [...current, ...added])
+    if (!inputPath) void openVideo(added[0].inputPath, added[0].outputPath)
+    setIsQueueOpen(true)
+  }
+
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (event: DragEvent) => {
+      const types = event.dataTransfer?.types
+      return types ? Array.from(types).includes('Files') : false
+    }
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      depth += 1
+      setDropping(true)
+    }
+    const onDragOver = (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+    }
+    const onDragLeave = () => {
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDropping(false)
+    }
+    const onDrop = (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      depth = 0
+      setDropping(false)
+      const files = event.dataTransfer?.files
+      if (!files || !window.cut?.pathForFile) return
+      const paths: string[] = []
+      for (const file of files) {
+        try {
+          const filePath = window.cut.pathForFile(file)
+          if (/\.(mp4|mov|mkv|webm|m4v)$/i.test(filePath)) paths.push(filePath)
+        } catch {
+          // ignore files the system will not resolve
+        }
+      }
+      takeDroppedVideos(paths)
+    }
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [inputPath])
 
   const chooseVideo = async () => {
     if (!window.cut) return
@@ -314,6 +406,23 @@ export function CutScreen() {
     }
   }
 
+  const exportBothFormats = () => {
+    if (!inputPath || !outputPath) return
+    const aspects: { aspect: ICutAspect; suffix: string }[] = [
+      { aspect: 'original', suffix: '-16x9' },
+      { aspect: '9:16', suffix: '-9x16' }
+    ]
+    const added: IQueueItem[] = aspects.map(({ aspect, suffix }) => ({
+      id: `${inputPath}-${aspect}-${Date.now()}`,
+      inputPath,
+      outputPath: withSuffix(outputPath, suffix, '.mp4'),
+      status: 'pending',
+      aspect
+    }))
+    setQueue((current) => [...current, ...added])
+    setIsQueueOpen(true)
+  }
+
   const exportClip = (clip: IClipSuggestion, index: number) => {
     void start(null, { start: clip.start, end: clip.end, suffix: `-клип-${index + 1}` })
   }
@@ -336,7 +445,12 @@ export function CutScreen() {
       setStages(runStages(settings, false))
       setStartedAt(Date.now())
       try {
-        await window.cut.start(buildRequest(item.inputPath, item.outputPath))
+        await window.cut.start(
+          buildRequest(item.inputPath, item.outputPath, {
+            ...(item.aspect ? { aspect: item.aspect } : {}),
+            transcriptWords: item.inputPath === inputPath ? transcriptWords : null
+          })
+        )
         setQueue((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: 'done' } : entry)))
       } catch (caught) {
         const message = errorMessage(caught)
@@ -365,6 +479,7 @@ export function CutScreen() {
   if (!inputPath || !outputPath) {
     return (
       <HomeScreen
+        dropping={dropping}
         recent={recent}
         onChooseVideo={() => void chooseVideo()}
         onChooseQueue={() => void addVideosToQueue()}
@@ -402,6 +517,7 @@ export function CutScreen() {
 
   return (
     <main className={styles.editor}>
+      {dropping ? <div className={styles.dropCover}>Отпустите видео, чтобы открыть</div> : null}
       <div className={styles.topbar}>
         <EditorTopbar
           title={fileLabel(inputPath)}
@@ -430,6 +546,7 @@ export function CutScreen() {
                 disabled={running}
                 onExport={() => void start(null)}
                 onPreview={() => void start(PREVIEW_SECONDS)}
+                onExportBoth={exportBothFormats}
                 onChooseOutput={() => void chooseOutput()}
                 onReveal={(filePath) => void window.cut.reveal(filePath)}
               />
@@ -479,6 +596,7 @@ export function CutScreen() {
             disabled={running}
             onGenerate={() => void runInsights()}
             onSeek={seekVideo}
+            onChange={setInsights}
             onExportClip={exportClip}
           />
         }

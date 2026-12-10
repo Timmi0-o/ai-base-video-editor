@@ -1,4 +1,4 @@
-import { Button } from '@timmi0-o/frontend-core/ui-kit'
+import { Button, Input } from '@timmi0-o/frontend-core/ui-kit'
 import { Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import type { IClipSuggestion, IVideoInsights } from '../../../../shared/i-cut'
@@ -11,7 +11,21 @@ interface IInsightsPanelProps {
   disabled: boolean
   onGenerate: () => void
   onSeek: (seconds: number) => void
+  onChange: (insights: IVideoInsights) => void
   onExportClip: (clip: IClipSuggestion, index: number) => void
+}
+
+function parseStamp(value: string): number | null {
+  const parts = value.trim().split(':')
+  if (parts.length < 2 || parts.length > 3) return null
+  const numbers = parts.map((part) => Number(part))
+  if (numbers.some((part) => !Number.isFinite(part) || part < 0)) return null
+  const seconds = numbers[numbers.length - 1]
+  const minutes = numbers[numbers.length - 2]
+  const hours = numbers.length === 3 ? numbers[0] : 0
+  if (seconds === undefined || minutes === undefined || hours === undefined) return null
+  if (minutes >= 60 || seconds >= 60) return null
+  return hours * 3600 + minutes * 60 + seconds
 }
 
 function formatStamp(seconds: number): string {
@@ -30,6 +44,7 @@ export function InsightsPanel({
   disabled,
   onGenerate,
   onSeek,
+  onChange,
   onExportClip
 }: IInsightsPanelProps) {
   const [copied, setCopied] = useState(false)
@@ -80,11 +95,42 @@ export function InsightsPanel({
             </div>
             <ul className={styles.chapters}>
               {insights.chapters.map((chapter, index) => (
-                <li key={`${chapter.time}-${index}`}>
-                  <button type="button" className={styles.chapter} onClick={() => onSeek(chapter.time)}>
-                    <span className={styles.stamp}>{formatStamp(chapter.time)}</span>
-                    <span>{chapter.title}</span>
-                  </button>
+                <li key={`${index}-${chapter.time}`} className={styles.chapterRow}>
+                  <input
+                    className={styles.timeInput}
+                    aria-label={`Время главы ${index + 1}`}
+                    defaultValue={formatStamp(chapter.time)}
+                    onBlur={(event) => {
+                      const next = parseStamp(event.target.value)
+                      if (next === null) {
+                        event.target.value = formatStamp(chapter.time)
+                        return
+                      }
+                      const chapters = insights.chapters.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, time: next } : item
+                      )
+                      chapters.sort((left, right) => left.time - right.time)
+                      onChange({ ...insights, chapters })
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') event.currentTarget.blur()
+                    }}
+                  />
+                  <Input
+                    size="sm"
+                    maxLength={80}
+                    aria-label={`Название главы ${index + 1}`}
+                    value={chapter.title}
+                    onChange={(event) => {
+                      const chapters = insights.chapters.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, title: event.target.value } : item
+                      )
+                      onChange({ ...insights, chapters })
+                    }}
+                  />
+                  <Button variant="ghost" size="xs" onClick={() => onSeek(chapter.time)}>
+                    К главе
+                  </Button>
                 </li>
               ))}
             </ul>

@@ -6,6 +6,7 @@ import type { IRecentVideo } from '@/utils/recent-videos'
 import styles from './home-screen.module.css'
 
 interface IHomeScreenProps {
+  dropping: boolean
   recent: IRecentVideo[]
   onChooseVideo: () => void
   onChooseQueue: () => void
@@ -15,6 +16,7 @@ interface IHomeScreenProps {
 }
 
 export function HomeScreen({
+  dropping,
   recent,
   onChooseVideo,
   onChooseQueue,
@@ -35,6 +37,7 @@ export function HomeScreen({
 
   return (
     <main className={styles.home}>
+      {dropping ? <div className={styles.dropCover}>Отпустите видео, чтобы открыть</div> : null}
       <header className={styles.titlebar} />
 
       <div className={styles.scroll}>
