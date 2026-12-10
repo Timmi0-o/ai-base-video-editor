@@ -49,7 +49,22 @@
   color: var(--app-text-primary);
 }
 
+.playhead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-radius: 5px;
+  background: var(--app-accent);
+  opacity: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
 .word {
+  position: relative;
+  z-index: 1;
   padding: 1px 2px;
   border-radius: 5px;
   border: 0;
@@ -57,6 +72,7 @@
   color: var(--app-text-primary);
   font: inherit;
   cursor: pointer;
+  transition: color 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .word:hover {
@@ -76,17 +92,18 @@
   color: #fcd34d;
 }
 
-.word[data-playing='true'] {
-  background: var(--app-accent);
-  color: var(--app-accent-contrast);
-}
-
 .word[data-deleted='true'] {
   background: transparent;
   color: var(--app-text-muted);
   text-decoration: line-through;
   text-decoration-color: var(--app-danger);
   opacity: 0.7;
+}
+
+.word[data-playing='true'] {
+  background: transparent;
+  color: var(--app-accent-contrast);
+  opacity: 1;
 }
 
 .editInput {
@@ -179,5 +196,10 @@
 @media (prefers-reduced-motion: reduce) {
   .skeletonLine {
     animation: none;
+  }
+
+  .playhead,
+  .word {
+    transition: none !important;
   }
 }

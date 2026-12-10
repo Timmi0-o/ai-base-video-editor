@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ICaptionStyle, ITranscriptWord } from '../../../../shared/i-cut'
 import { activeWordIndex, buildLiveCaptionLines, captionLineAt } from './live-caption'
 import styles from './caption-preview.module.css'
+
+const INDICATOR_EASE = 'left 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1)'
 
 interface ICaptionPreviewProps {
   width: number
@@ -58,11 +60,30 @@ export function CaptionPreview({
   )
   const line = words ? captionLineAt(lines, time) : null
   const activeIndex = line ? activeWordIndex(line, time) : 0
+  const captionRef = useRef<HTMLDivElement>(null)
+  const thumbRef = useRef<HTMLSpanElement>(null)
+  const thumbLine = useRef<number | null>(null)
+  const isPill = style === 'pill'
+
+  useLayoutEffect(() => {
+    const caption = captionRef.current
+    const thumb = thumbRef.current
+    if (!caption || !thumb || !isPill || !line) return
+    const word = caption.querySelector<HTMLElement>(`[data-caption-index="${activeIndex}"]`)
+    if (!word) return
+    const lineChanged = thumbLine.current !== line.start
+    thumbLine.current = line.start
+    const padX = Math.max(4, fontSize * 0.2)
+    thumb.style.transition = lineChanged ? 'none' : INDICATOR_EASE
+    thumb.style.left = `${word.offsetLeft - padX}px`
+    thumb.style.width = `${word.offsetWidth + padX * 2}px`
+    thumb.style.opacity = '1'
+    if (lineChanged) void thumb.offsetWidth
+  }, [activeIndex, fontSize, isPill, line])
 
   if (height <= 0 || width <= 0) return null
   const introTitleSize = Math.max(9, Math.round(base * 0.036))
   const introSubSize = Math.max(7, Math.round(base * 0.022))
-  const isPill = style === 'pill'
   const isOutline = style === 'outline'
   const strokeWidth = Math.max(1.5, Math.round(fontSize * 0.14))
 
@@ -114,6 +135,7 @@ export function CaptionPreview({
 
       {captions && (!words || line) ? (
         <div
+          ref={captionRef}
           className={styles.caption}
           data-style={style}
           style={{
@@ -125,14 +147,19 @@ export function CaptionPreview({
             textShadow
           }}
         >
+          {line && isPill ? (
+            <span ref={thumbRef} className={styles.thumb} style={{ background: accentColor, boxShadow: `0 4px 16px ${accentColor}88` }} />
+          ) : null}
           {line ? (
             line.words.map((word, index) => (
               <Fragment key={word.id}>
                 {index > 0 ? <span className={styles.gap}>{'\u00a0'}</span> : null}
                 <span
-                  className={index === activeIndex ? styles.active : index > activeIndex ? styles.upcoming : undefined}
+                  className={styles.captionWord}
+                  data-caption-index={index}
                   data-style={style}
-                  style={index === activeIndex ? activeStyle : undefined}
+                  data-upcoming={index > activeIndex}
+                  style={index === activeIndex && !isPill ? activeStyle : index === activeIndex ? { color: activeTextColor } : undefined}
                 >
                   {word.text}
                 </span>

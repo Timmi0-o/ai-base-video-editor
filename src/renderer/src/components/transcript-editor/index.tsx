@@ -1,6 +1,6 @@
 import { Button } from '@timmi0-o/frontend-core/ui-kit'
 import { FileText, RotateCcw, Scissors, Sparkles } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ITranscriptWord } from '../../../../shared/i-cut'
 import styles from './transcript-editor.module.css'
 
@@ -17,6 +17,21 @@ interface ITranscriptEditorProps {
 }
 
 const skeletonWidths = [92, 76, 88, 64, 82, 70, 90, 58]
+const INDICATOR_EASE =
+  'left 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1), height 0.22s cubic-bezier(0.22, 1, 0.36, 1)'
+
+function playingWordIndex(words: ITranscriptWord[], time: number): number {
+  let index = -1
+  for (let cursor = 0; cursor < words.length; cursor += 1) {
+    if (words[cursor].start <= time) index = cursor
+    else break
+  }
+  if (index < 0) return -1
+  const word = words[index]
+  const next = words[index + 1]
+  const holdEnd = next ? next.start : word.end + 0.5
+  return time <= holdEnd ? index : -1
+}
 
 export function TranscriptEditor({
   words,
@@ -34,10 +49,49 @@ export function TranscriptEditor({
   const [draft, setDraft] = useState('')
   const [anchorIndex, setAnchorIndex] = useState<number | null>(null)
   const wordsRef = useRef<HTMLDivElement>(null)
+  const playheadRef = useRef<HTMLSpanElement>(null)
+  const playheadIndex = useRef(-1)
+  const playingIndexRef = useRef(-1)
 
   const deletedCount = words ? words.filter((word) => word.deleted).length : 0
   const fillerCount = words ? words.filter((word) => word.filler && !word.deleted).length : 0
-  const playingIndex = words ? words.findIndex((word) => currentTime >= word.start && currentTime <= word.end) : -1
+  const playingIndex = words ? playingWordIndex(words, currentTime) : -1
+  playingIndexRef.current = playingIndex
+
+  const placePlayhead = (animate: boolean) => {
+    const container = wordsRef.current
+    const playhead = playheadRef.current
+    if (!container || !playhead) return
+    const index = playingIndexRef.current
+    if (index < 0) {
+      playhead.style.opacity = '0'
+      return
+    }
+    const node = container.querySelector<HTMLElement>(`[data-index="${index}"]`)
+    if (!node) return
+    const previous = playheadIndex.current
+    const jumped = previous >= 0 && Math.abs(index - previous) > 3
+    playheadIndex.current = index
+    playhead.style.transition = animate && previous >= 0 && !jumped ? INDICATOR_EASE : 'none'
+    playhead.style.opacity = '1'
+    playhead.style.left = `${node.offsetLeft}px`
+    playhead.style.top = `${node.offsetTop}px`
+    playhead.style.width = `${node.offsetWidth}px`
+    playhead.style.height = `${node.offsetHeight}px`
+    if (!animate || previous < 0 || jumped) void playhead.offsetWidth
+  }
+
+  useLayoutEffect(() => {
+    placePlayhead(true)
+  }, [playingIndex, words])
+
+  useEffect(() => {
+    const container = wordsRef.current
+    if (!container) return
+    const observer = new ResizeObserver(() => placePlayhead(false))
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [words])
 
   useEffect(() => {
     if (!followPlayback || playingIndex < 0) return
@@ -140,6 +194,7 @@ export function TranscriptEditor({
           </div>
 
           <div ref={wordsRef} className={styles.words}>
+            <span ref={playheadRef} className={styles.playhead} />
             {words.map((word, index) => {
               if (editingId === word.id) {
                 return (
