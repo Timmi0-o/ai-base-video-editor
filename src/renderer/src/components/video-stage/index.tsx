@@ -7,7 +7,7 @@ import { SilenceTimeline } from '@/components/silence-timeline'
 import type { IEditorSettings } from '@/utils/editor-settings'
 import { formatDuration } from '@/utils/format-time'
 import { mediaSrc } from '@/utils/media-src'
-import { previewSegments, previewZoom, snapToKept, type IPreviewSpan } from '@/utils/preview-edit'
+import { previewSegments, previewZoom, snapToKept, hookWindow, playbackOrder, type IPreviewSpan } from '@/utils/preview-edit'
 import styles from './video-stage.module.css'
 
 interface IVideoStageProps {
@@ -69,15 +69,38 @@ export function VideoStage({
   )
   const segmentsRef = useRef<IPreviewSpan[]>(segments)
   segmentsRef.current = segments
+  const hookSpan = settings.hook ? hookWindow(words, duration, settings.hookStart, settings.hookEnd) : null
+  const hookMin = settings.hookStart !== null && settings.hookEnd !== null ? 0.8 : 1.5
+  const order = useMemo(() => playbackOrder(segments, hookSpan, hookMin), [segments, hookSpan, hookMin])
+  const orderRef = useRef(order)
+  orderRef.current = order
+  const playIndexRef = useRef(0)
+  const [hookCopy, setHookCopy] = useState(false)
   const zoomMode = settings.enhancements.shotZoom ? 'shot' : settings.enhancements.zoomCuts ? 'cuts' : 'none'
   const zoom = previewZoom(segments, shownTime, zoomMode, settings.enhancements.shotZoomMinSeconds)
 
   const seekKept = useCallback(
     (seconds: number) => {
-      onSeek(snapToKept(seconds, segmentsRef.current))
+      const kept = segmentsRef.current
+      const sequence = orderRef.current
+      const hookCount = Math.max(0, sequence.length - kept.length)
+      const snapped = snapToKept(seconds, kept)
+      const found = sequence.findIndex(
+        (span, index) => index >= hookCount && snapped >= span[0] - 0.05 && snapped <= span[1] + 0.05
+      )
+      playIndexRef.current = found >= 0 ? found : hookCount
+      setHookCopy(false)
+      onSeek(snapped)
     },
     [onSeek]
   )
+
+  const restart = useCallback(() => {
+    const start = orderRef.current[0]?.[0] ?? 0
+    playIndexRef.current = 0
+    setHookCopy(orderRef.current.length > segmentsRef.current.length)
+    onSeek(start)
+  }, [onSeek])
 
   useEffect(() => {
     const video = videoRef.current
@@ -87,12 +110,29 @@ export function VideoStage({
     }
     let frameId = 0
     const tick = () => {
+      const sequence = orderRef.current
       const kept = segmentsRef.current
-      const snapped = snapToKept(video.currentTime, kept)
-      if (Math.abs(snapped - video.currentTime) > 0.03) {
-        const last = kept[kept.length - 1]
-        if (last && video.currentTime > last[1]) video.pause()
-        video.currentTime = snapped
+      const hookCount = Math.max(0, sequence.length - kept.length)
+      const index = Math.min(playIndexRef.current, Math.max(0, sequence.length - 1))
+      const span = sequence[index]
+      if (span) {
+        const overshoot = video.currentTime - span[1]
+        if (overshoot > 0.02 && overshoot < 0.35) {
+          const next = index + 1
+          if (next >= sequence.length) video.pause()
+          else {
+            playIndexRef.current = next
+            video.currentTime = sequence[next][0] + 0.01
+          }
+        } else if (overshoot >= 0.35 || video.currentTime < span[0] - 0.08) {
+          const snapped = snapToKept(video.currentTime, kept)
+          const found = sequence.findIndex(
+            (item, itemIndex) => itemIndex >= hookCount && snapped >= item[0] - 0.05 && snapped <= item[1] + 0.05
+          )
+          playIndexRef.current = found >= 0 ? found : hookCount
+          if (Math.abs(snapped - video.currentTime) > 0.03) video.currentTime = snapped
+        }
+        setHookCopy(playIndexRef.current < hookCount)
       }
       setLiveTime(video.currentTime)
       frameId = window.requestAnimationFrame(tick)
@@ -190,9 +230,16 @@ export function VideoStage({
             onClick={togglePlay}
             onError={() => setPreviewError(true)}
             onPlay={(event) => {
+              const video = event.currentTarget
+              const sequence = orderRef.current
+              if (sequence.length > segmentsRef.current.length && video.currentTime < 0.2) {
+                playIndexRef.current = 0
+                setHookCopy(true)
+                video.currentTime = sequence[0][0]
+              }
               setPlaying(true)
               onPlayingChange(true)
-              syncBlur(event.currentTarget)
+              syncBlur(video)
             }}
             onPause={(event) => {
               setPlaying(false)
@@ -220,7 +267,7 @@ export function VideoStage({
             style={settings.captionStyle}
             layout={settings.captionLayout}
             animation={settings.captionAnimation}
-            position={settings.captionPosition}
+            position={vertical ? settings.captionPositionVertical : settings.captionPosition}
             accentColor={settings.captionAccentColor}
             activeTextColor={settings.captionActiveTextColor}
             textColor={settings.captionTextColor}
@@ -231,6 +278,13 @@ export function VideoStage({
             words={words}
             time={shownTime}
           />
+          {vertical ? (
+            <div className={styles.safeZones} aria-hidden="true">
+              <span className={styles.safeTop} />
+              <span className={styles.safeBottom} />
+              <span className={styles.safeRight} />
+            </div>
+          ) : null}
           {previewError ? <p className={styles.error}>Не удалось открыть превью этого файла</p> : null}
         </div>
         {overlay ? <div className={styles.overlay}>{overlay}</div> : null}
@@ -238,7 +292,7 @@ export function VideoStage({
 
       <div className={styles.dock}>
         <div className={styles.transport}>
-          <Button variant="ghost" size="sm" isIconOnly aria-label="В начало" onClick={() => seekKept(0)}>
+          <Button variant="ghost" size="sm" isIconOnly aria-label="В начало" onClick={restart}>
             <SkipBack size={16} strokeWidth={2} />
           </Button>
           <Button
@@ -258,7 +312,14 @@ export function VideoStage({
           </span>
           <span className={styles.spacer} />
           <span className={styles.formatBadge}>
-            {vertical ? (blurFill ? '9:16 · размытые края' : '9:16 · 1080×1920') : 'Исходный формат'}
+            {hookCopy
+              ? 'Фраза из середины'
+              : vertical
+                ? blurFill
+                  ? '9:16 · размытые края'
+                  : '9:16 · 1080×1920'
+                : 'Исходный формат'}
+            {order.length > segments.length && !hookCopy ? ' · фраза в начале' : ''}
           </span>
           <Button
             variant="ghost"

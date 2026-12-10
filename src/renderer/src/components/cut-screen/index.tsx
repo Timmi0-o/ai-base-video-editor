@@ -1,6 +1,6 @@
 import { Button, Drawer } from '@timmi0-o/frontend-core/ui-kit'
 import { Layers } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import captionFont from '../../../../../pipeline/fonts/Montserrat-ExtraBold.ttf'
 import type {
   IClipSuggestion,
@@ -15,6 +15,7 @@ import type {
   IVideoInsights
 } from '../../../../shared/i-cut'
 import { CutProgress } from '@/components/cut-progress'
+import { CoverTab } from '@/components/editor-inspector/cover-tab'
 import { EditorInspector } from '@/components/editor-inspector'
 import { EditorTopbar } from '@/components/editor-topbar'
 import { ExportMenu } from '@/components/export-menu'
@@ -34,6 +35,7 @@ import {
 } from '@/utils/editor-settings'
 import { fileLabel } from '@/utils/file-label'
 import { readSavedProject, type ISavedProject } from '@/utils/project-store'
+import { hookWindow } from '@/utils/preview-edit'
 import { formatDuration } from '@/utils/format-time'
 import { BUILTIN_PRESETS, loadCustomPresets, saveCustomPresets, type ICutPreset } from '@/utils/presets'
 import { loadRecentVideos, saveRecentVideos, withRecentVideo, type IRecentVideo } from '@/utils/recent-videos'
@@ -107,7 +109,16 @@ export function CutScreen() {
   const [isQueueOpen, setIsQueueOpen] = useState(false)
   const [projectPath, setProjectPath] = useState<string | null>(null)
   const [dropping, setDropping] = useState(false)
+  const [canUndo, setCanUndo] = useState(false)
+  const [coverPreset, setCoverPreset] = useState('clean')
+  const [coverTitle, setCoverTitle] = useState('')
+  const [coverPath, setCoverPath] = useState<string | null>(null)
+  const [coverLoading, setCoverLoading] = useState(false)
+  const [coverError, setCoverError] = useState('')
   const cancelQueueRef = useRef(false)
+  const undoStack = useRef<ITranscriptWord[][]>([])
+  const transcriptRef = useRef<ITranscriptWord[] | null>(null)
+  transcriptRef.current = transcriptWords
 
   useEffect(() => {
     if (!window.cut) return
@@ -181,15 +192,22 @@ export function CutScreen() {
     setCurrentTime(0)
     setTranscriptError('')
     setInsightsError('')
+    setCoverPath(null)
+    setCoverError('')
+    setCoverLoading(false)
     setPhase('idle')
     setProgress(emptyProgress)
     setError('')
     if (restored) {
       setSettings(restored.settings)
+      undoStack.current = []
+      setCanUndo(false)
       setTranscriptWords(restored.transcriptWords)
       setInsights(restored.insights)
       setOutputPath(nextOutput ?? restored.outputPath ?? withSuffix(nextPath, '-нарезка', '.mp4'))
     } else {
+      undoStack.current = []
+      setCanUndo(false)
       setTranscriptWords(null)
       setInsights(null)
       setOutputPath(nextOutput ?? withSuffix(nextPath, '-нарезка', '.mp4'))
@@ -304,6 +322,42 @@ export function CutScreen() {
     setIsQueueOpen(true)
   }
 
+  const rememberWords = (next: ITranscriptWord[] | null) => {
+    const previous = transcriptRef.current
+    if (previous) {
+      undoStack.current.push(previous.map((word) => ({ ...word })))
+      if (undoStack.current.length > 40) undoStack.current.shift()
+      setCanUndo(true)
+    }
+    setTranscriptWords(next)
+  }
+
+  const undoWords = useCallback(() => {
+    const previous = undoStack.current.pop()
+    setCanUndo(undoStack.current.length > 0)
+    if (previous) setTranscriptWords(previous)
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || event.shiftKey) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable) return
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return
+      }
+      event.preventDefault()
+      undoWords()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undoWords])
+
+  const hookRange = useMemo(() => {
+    if (!settings.hook) return null
+    return hookWindow(transcriptWords, videoInfo?.duration ?? 0, settings.hookStart, settings.hookEnd)
+  }, [settings.hook, settings.hookStart, settings.hookEnd, transcriptWords, videoInfo])
+
   const updateSettings = (patch: IEditorSettingsPatch) => {
     setSettings((current) => ({ ...current, ...patch }))
   }
@@ -311,7 +365,7 @@ export function CutScreen() {
   const updateEnhancements = (patch: Partial<ICutEnhancements>) => {
     const { cutFillers } = patch
     if (cutFillers !== undefined && cutFillers !== settings.enhancements.cutFillers && transcriptWords) {
-      setTranscriptWords(transcriptWords.map((word) => (word.filler ? { ...word, deleted: cutFillers } : word)))
+      rememberWords(transcriptWords.map((word) => (word.filler ? { ...word, deleted: cutFillers } : word)))
     }
     setSettings((current) => ({ ...current, enhancements: { ...current.enhancements, ...patch } }))
   }
@@ -346,7 +400,7 @@ export function CutScreen() {
     setTranscriptError('')
     try {
       const words = await window.cut.transcribe(inputPath, settings.language)
-      setTranscriptWords(
+      rememberWords(
         settings.enhancements.cutFillers ? words.map((word) => (word.filler ? { ...word, deleted: true } : word)) : words
       )
     } catch (caught) {
@@ -366,6 +420,24 @@ export function CutScreen() {
       setInsightsError(errorMessage(caught))
     } finally {
       setLoadingInsights(false)
+    }
+  }
+
+  const runCover = async () => {
+    if (!inputPath) return
+    if (!window.cut?.poster) {
+      setCoverError('Генерация обложки доступна в приложении')
+      return
+    }
+    setCoverLoading(true)
+    setCoverError('')
+    try {
+      const result = await window.cut.poster(inputPath, coverPreset, coverTitle.trim(), currentTime)
+      setCoverPath(result.path)
+    } catch (caught) {
+      setCoverError(errorMessage(caught))
+    } finally {
+      setCoverLoading(false)
     }
   }
 
@@ -417,7 +489,8 @@ export function CutScreen() {
       inputPath,
       outputPath: withSuffix(outputPath, suffix, '.mp4'),
       status: 'pending',
-      aspect
+      aspect,
+      captionPosition: aspect === '9:16' ? settings.captionPositionVertical : settings.captionPosition
     }))
     setQueue((current) => [...current, ...added])
     setIsQueueOpen(true)
@@ -448,6 +521,7 @@ export function CutScreen() {
         await window.cut.start(
           buildRequest(item.inputPath, item.outputPath, {
             ...(item.aspect ? { aspect: item.aspect } : {}),
+            ...(typeof item.captionPosition === 'number' ? { captionPosition: item.captionPosition } : {}),
             transcriptWords: item.inputPath === inputPath ? transcriptWords : null
           })
         )
@@ -563,8 +637,14 @@ export function CutScreen() {
         followPlayback={playing}
         disabled={running}
         onTranscribe={() => void runTranscribe()}
-        onChange={setTranscriptWords}
+        onChange={rememberWords}
         onSeek={seekVideo}
+        hookRange={hookRange}
+        hookPinned={settings.hookStart !== null && settings.hookEnd !== null}
+        canUndo={canUndo}
+        onPinHook={(start, end) => updateSettings({ hook: true, hookStart: start, hookEnd: end })}
+        onClearHook={() => updateSettings({ hookStart: null, hookEnd: null })}
+        onUndo={undoWords}
       />
 
       <VideoStage
@@ -598,6 +678,20 @@ export function CutScreen() {
             onSeek={seekVideo}
             onChange={setInsights}
             onExportClip={exportClip}
+          />
+        }
+        cover={
+          <CoverTab
+            preset={coverPreset}
+            title={coverTitle}
+            imagePath={coverPath}
+            loading={coverLoading}
+            error={coverError}
+            disabled={running}
+            onPreset={setCoverPreset}
+            onTitle={setCoverTitle}
+            onGenerate={() => void runCover()}
+            onReveal={(filePath) => void window.cut?.reveal(filePath)}
           />
         }
       />

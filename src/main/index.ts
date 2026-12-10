@@ -25,6 +25,14 @@ protocol.registerSchemesAsPrivileged([
   }
 ])
 
+function parsePoster(raw: unknown): { path: string } | null {
+  if (!raw || typeof raw !== 'object' || !('path' in raw)) return null
+  const filePath = raw.path
+  if (typeof filePath !== 'string' || !filePath) return null
+  return { path: filePath }
+}
+
+const posterPresets = new Set(['headline', 'quote', 'thesis', 'clean', 'cinema', 'punch'])
 const languages = new Set(['ru', 'en', 'auto'])
 const looks = new Set(['none', 'clean', 'film', 'sunset', 'warm', 'cool', 'fade', 'vivid'])
 const captionStyles = new Set(['pill', 'outline', 'shadow', 'caps', 'karaoke', 'neon'])
@@ -272,6 +280,8 @@ function isCutRequest(value: unknown): value is ICutRequest {
   const frameFill = field(value, 'frameFill')
   const cropX = field(value, 'cropX')
   const hook = field(value, 'hook')
+  const hookStart = field(value, 'hookStart')
+  const hookEnd = field(value, 'hookEnd')
   const introTitle = field(value, 'introTitle')
   const introSubtitle = field(value, 'introSubtitle')
   return (
@@ -306,6 +316,12 @@ function isCutRequest(value: unknown): value is ICutRequest {
     frameFills.has(frameFill) &&
     typeof cropX === 'number' &&
     typeof hook === 'boolean' &&
+    ((hookStart === null && hookEnd === null) ||
+      (typeof hookStart === 'number' &&
+        typeof hookEnd === 'number' &&
+        hookStart >= 0 &&
+        hookEnd > hookStart &&
+        hookEnd - hookStart <= 12)) &&
     cropX >= -1 &&
     cropX <= 1 &&
     typeof introTitle === 'string' &&
@@ -384,6 +400,9 @@ function runCut(request: ICutRequest): Promise<void> {
         '--crop-x',
         String(request.cropX),
         ...(request.hook ? ['--hook'] : []),
+        ...(request.hook && request.hookStart !== null && request.hookEnd !== null
+          ? ['--hook-start', String(request.hookStart), '--hook-end', String(request.hookEnd)]
+          : []),
         ...(request.introTitle.trim()
           ? ['--intro-title', request.introTitle.trim(), '--intro-subtitle', request.introSubtitle.trim()]
           : []),
@@ -611,6 +630,22 @@ app.whenReady().then(() => {
     }
     const lang = typeof language === 'string' && languages.has(language) ? language : 'ru'
     return runPythonJson('insights.py', ['--input', inputPath, '--language', lang], parseVideoInsights)
+  })
+
+  ipcMain.handle('cut:poster', (_event, inputPath: unknown, preset: unknown, title: unknown, time: unknown) => {
+    if (typeof inputPath !== 'string' || !existsSync(inputPath)) {
+      return Promise.reject(new Error('Видео не найдено'))
+    }
+    if (typeof preset !== 'string' || !posterPresets.has(preset)) {
+      return Promise.reject(new Error('Неизвестный стиль обложки'))
+    }
+    const caption = typeof title === 'string' ? title.slice(0, 80) : ''
+    const at = typeof time === 'number' && Number.isFinite(time) ? Math.max(0, time) : 0
+    return runPythonJson(
+      'poster.py',
+      ['--input', inputPath, '--preset', preset, '--title', caption, '--time', String(at)],
+      parsePoster
+    )
   })
 
   ipcMain.handle('cut:start', async (_event, request: unknown) => {

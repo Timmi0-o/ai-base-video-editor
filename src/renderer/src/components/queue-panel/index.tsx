@@ -12,6 +12,7 @@ export interface IQueueItem {
   outputPath: string
   status: IQueueStatus
   aspect?: ICutAspect
+  captionPosition?: number
   error?: string
 }
 

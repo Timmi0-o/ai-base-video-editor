@@ -99,6 +99,7 @@ function readSettings(raw: Record<string, unknown>): IEditorSettings {
     captionLayout: captionLayout(raw.captionLayout),
     captionAnimation: captionAnimation(raw.captionAnimation),
     captionPosition: numberIn(raw.captionPosition, base.captionPosition, 0.04, 0.55),
+    captionPositionVertical: numberIn(raw.captionPositionVertical, base.captionPositionVertical, 0.04, 0.55),
     captionAccentColor: typeof raw.captionAccentColor === 'string' ? raw.captionAccentColor : base.captionAccentColor,
     captionActiveTextColor:
       typeof raw.captionActiveTextColor === 'string' ? raw.captionActiveTextColor : base.captionActiveTextColor,
@@ -108,6 +109,8 @@ function readSettings(raw: Record<string, unknown>): IEditorSettings {
     frameFill: frameFill(raw.frameFill),
     cropX: numberIn(raw.cropX, base.cropX, -1, 1),
     hook: typeof raw.hook === 'boolean' ? raw.hook : base.hook,
+    hookStart: typeof raw.hookStart === 'number' ? raw.hookStart : null,
+    hookEnd: typeof raw.hookEnd === 'number' && typeof raw.hookStart === 'number' ? raw.hookEnd : null,
     language: language(raw.language),
     introTitle: typeof raw.introTitle === 'string' ? raw.introTitle.slice(0, 80) : '',
     introSubtitle: typeof raw.introSubtitle === 'string' ? raw.introSubtitle.slice(0, 120) : '',

@@ -16,10 +16,13 @@ export interface ICutPresetSettings {
   captionLayout: ICaptionLayout
   captionAnimation: ICaptionAnimation
   captionPosition: number
+  captionPositionVertical: number
   aspect: ICutAspect
   frameFill: IFrameFill
   cropX: number
   hook: boolean
+  hookStart: number | null
+  hookEnd: number | null
   captionAccentColor: string
   captionActiveTextColor: string
   captionTextColor: string
@@ -51,6 +54,7 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionLayout: 'line',
       captionAnimation: 'rise',
       captionPosition: 0.08,
+      captionPositionVertical: 0.24,
       captionAccentColor: '#4F46E5',
       captionActiveTextColor: '#FFFFFF',
       captionTextColor: '#FFFFFF',
@@ -59,6 +63,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       frameFill: 'crop',
       cropX: 0,
       hook: false,
+      hookStart: null,
+      hookEnd: null,
       language: 'ru',
       enhancements: {
         cleanAudio: true,
@@ -87,6 +93,7 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionLayout: 'word',
       captionAnimation: 'bounce',
       captionPosition: 0.24,
+      captionPositionVertical: 0.24,
       captionAccentColor: '#FACC15',
       captionActiveTextColor: '#FFFFFF',
       captionTextColor: '#FFFFFF',
@@ -95,6 +102,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       frameFill: 'blur',
       cropX: 0,
       hook: true,
+      hookStart: null,
+      hookEnd: null,
       language: 'ru',
       enhancements: {
         cleanAudio: true,
@@ -123,6 +132,7 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       captionLayout: 'line',
       captionAnimation: 'rise',
       captionPosition: 0.08,
+      captionPositionVertical: 0.24,
       captionAccentColor: '#4F46E5',
       captionActiveTextColor: '#FFFFFF',
       captionTextColor: '#FFFFFF',
@@ -131,6 +141,8 @@ export const BUILTIN_PRESETS: ICutPreset[] = [
       frameFill: 'crop',
       cropX: 0,
       hook: false,
+      hookStart: null,
+      hookEnd: null,
       language: 'ru',
       enhancements: {
         cleanAudio: true,

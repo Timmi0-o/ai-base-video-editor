@@ -258,18 +258,25 @@ def pick_hook(words, duration):
     return best
 
 
-def hook_ranges(segments, words, duration):
-    window = pick_hook(words, duration)
-    if window is None:
-        return []
-    start, end = window
+def hook_ranges(segments, words, duration, explicit=None):
+    if explicit:
+        start, end = explicit
+        if end - start < 0.8 or end - start > 12:
+            return []
+        min_total = 0.8
+    else:
+        window = pick_hook(words, duration)
+        min_total = 1.5
+        if window is None:
+            return []
+        start, end = window
     hook_parts = []
     for seg_start, seg_end in segments:
         left = max(seg_start, start)
         right = min(seg_end, end)
         if right - left >= 0.25:
             hook_parts.append([left, right])
-    if sum(right - left for left, right in hook_parts) < 1.5:
+    if sum(right - left for left, right in hook_parts) < min_total:
         return []
     return hook_parts
 
@@ -355,6 +362,8 @@ def main():
     parser.add_argument("--frame-fill", choices=("crop", "blur"), default="crop")
     parser.add_argument("--crop-x", type=float, default=0.0)
     parser.add_argument("--hook", action="store_true")
+    parser.add_argument("--hook-start", type=float)
+    parser.add_argument("--hook-end", type=float)
     parser.add_argument("--intro-title", default="")
     parser.add_argument("--intro-subtitle", default="")
     parser.add_argument("--language", default="ru")
@@ -497,7 +506,12 @@ def main():
                 fail("В выбранном диапазоне клипа нет видео")
             segments = clipped
         segments = snap_segments(segments, info["fps"])
-        hook_parts = hook_ranges(segments, raw_words or [], info["duration"]) if args.hook and raw_words else []
+        explicit = None
+        if args.hook_start is not None and args.hook_end is not None:
+            explicit = (float(args.hook_start), float(args.hook_end))
+        hook_parts = (
+            hook_ranges(segments, raw_words or [], info["duration"], explicit) if args.hook and (explicit or raw_words) else []
+        )
         if hook_parts:
             status("Ставлю сильную фразу в начало")
             segments = hook_parts + segments

@@ -116,6 +116,15 @@ export function CaptionsTab({ settings, onChange, onEnhancementsChange }: IInspe
               formatValue={(value) => `${Math.round(value * 100)}%`}
               onValueChange={(value) => onChange({ captionPosition: sliderNumber(value) })}
             />
+            <Slider
+              label="Высота в 9:16"
+              min={0.05}
+              max={0.5}
+              step={0.01}
+              value={settings.captionPositionVertical}
+              formatValue={(value) => `${Math.round(value * 100)}%`}
+              onValueChange={(value) => onChange({ captionPositionVertical: sliderNumber(value) })}
+            />
           </section>
 
           <section className={styles.section}>

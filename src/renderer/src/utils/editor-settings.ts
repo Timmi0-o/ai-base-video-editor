@@ -18,6 +18,7 @@ export const DEFAULT_EDITOR_SETTINGS: IEditorSettings = {
   captionLayout: 'line',
   captionAnimation: 'rise',
   captionPosition: 0.08,
+  captionPositionVertical: 0.24,
   captionAccentColor: '#4F46E5',
   captionActiveTextColor: '#FFFFFF',
   captionTextColor: '#FFFFFF',
@@ -26,6 +27,8 @@ export const DEFAULT_EDITOR_SETTINGS: IEditorSettings = {
   frameFill: 'crop',
   cropX: 0,
   hook: false,
+  hookStart: null,
+  hookEnd: null,
   language: 'ru',
   introTitle: '',
   introSubtitle: '',
@@ -64,8 +67,10 @@ export type ICutRequestSettings = Omit<
 >
 
 export function toCutRequestSettings(settings: IEditorSettings): ICutRequestSettings {
+  const { captionPositionVertical, captionPosition, ...rest } = settings
   return {
-    ...settings,
+    ...rest,
+    captionPosition: settings.aspect === '9:16' ? captionPositionVertical : captionPosition,
     enhancements: { ...settings.enhancements, keywords: settings.captions && settings.enhancements.keywords }
   }
 }

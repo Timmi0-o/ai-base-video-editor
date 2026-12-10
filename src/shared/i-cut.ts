@@ -47,6 +47,8 @@ export interface ICutRequest {
   frameFill: IFrameFill
   cropX: number
   hook: boolean
+  hookStart: number | null
+  hookEnd: number | null
   introTitle: string
   introSubtitle: string
   language: 'ru' | 'en' | 'auto'

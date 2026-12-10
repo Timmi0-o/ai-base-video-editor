@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('cut', {
   saveProject: (inputPath: string, payload: unknown): Promise<void> =>
     ipcRenderer.invoke('cut:save-project', inputPath, payload),
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
+  poster: (inputPath: string, preset: string, title: string, time: number): Promise<{ path: string }> =>
+    ipcRenderer.invoke('cut:poster', inputPath, preset, title, time),
   onProgress: (handler: (progress: ICutProgress) => void): void => {
     ipcRenderer.removeAllListeners('cut:progress')
     ipcRenderer.on('cut:progress', (_event, progress: ICutProgress) => {

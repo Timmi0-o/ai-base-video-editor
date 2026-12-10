@@ -22,6 +22,7 @@ export interface ICutApi {
   loadProject: (inputPath: string) => Promise<unknown>
   saveProject: (inputPath: string, payload: unknown) => Promise<void>
   pathForFile: (file: File) => string
+  poster: (inputPath: string, preset: string, title: string, time: number) => Promise<{ path: string }>
   onProgress: (handler: (progress: ICutProgress) => void) => void
 }
 

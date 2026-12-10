@@ -101,6 +101,85 @@ export function snapToKept(time: number, segments: IPreviewSpan[]): number {
   return segments[segments.length - 1][1]
 }
 
+export function hookWindow(
+  words: ITranscriptWord[] | null,
+  duration: number,
+  explicitStart: number | null,
+  explicitEnd: number | null
+): IPreviewSpan | null {
+  if (explicitStart !== null && explicitEnd !== null && explicitEnd - explicitStart >= 0.8) {
+    const end = duration > 0 ? Math.min(duration, explicitEnd) : explicitEnd
+    return [explicitStart, end]
+  }
+  if (!words || duration <= 0) return null
+  const spoken = words.filter((word) => !word.deleted && word.text.trim() && word.end > word.start)
+  if (spoken.length < 4) return null
+  const later = spoken.filter((word) => word.start >= 8 && word.end <= duration - 3)
+  const pool = later.length > 0 ? later : spoken
+  let best: IPreviewSpan | null = null
+  let bestScore = 0
+  for (let index = 0; index < pool.length; index += 1) {
+    const start = pool[index].start
+    const chosen: ITranscriptWord[] = []
+    for (let cursor = index; cursor < pool.length; cursor += 1) {
+      const next = pool[cursor]
+      if (next.start - start > 5.5) break
+      const previous = chosen[chosen.length - 1]
+      if (previous && next.start - previous.end > 0.8) break
+      chosen.push(next)
+      const span = next.end - start
+      if (span < 2.2) continue
+      const score = chosen.reduce((sum, word) => sum + word.text.trim().length, 0)
+      if (score > bestScore) {
+        bestScore = score
+        best = [start, next.end]
+      }
+    }
+  }
+  return best
+}
+
+export function phraseAround(words: ITranscriptWord[], index: number): IPreviewSpan | null {
+  const origin = words[index]
+  if (!origin || origin.deleted || !origin.text.trim()) return null
+  const spoken = words.filter((word) => !word.deleted && word.text.trim())
+  const at = spoken.findIndex((word) => word.id === origin.id)
+  if (at < 0) return null
+  const chosen = [spoken[at]]
+  for (const next of spoken.slice(at + 1)) {
+    if (next.start - chosen[0].start > 5.5) break
+    if (next.start - chosen[chosen.length - 1].end > 0.8) break
+    chosen.push(next)
+    if (chosen[chosen.length - 1].end - chosen[0].start >= 3.2) break
+  }
+  let cursor = at - 1
+  while (cursor >= 0 && chosen[chosen.length - 1].end - chosen[0].start < 2.2) {
+    const previous = spoken[cursor]
+    if (chosen[0].start - previous.end > 0.8) break
+    if (chosen[chosen.length - 1].end - previous.start > 5.5) break
+    chosen.unshift(previous)
+    cursor -= 1
+  }
+  const start = chosen[0].start
+  const end = chosen[chosen.length - 1].end
+  if (end - start < 0.8) return null
+  return [start, end]
+}
+
+export function playbackOrder(segments: IPreviewSpan[], window: IPreviewSpan | null, minTotal: number): IPreviewSpan[] {
+  if (!window || segments.length === 0) return segments
+  const [start, end] = window
+  const parts: IPreviewSpan[] = []
+  for (const [segStart, segEnd] of segments) {
+    const left = Math.max(segStart, start)
+    const right = Math.min(segEnd, end)
+    if (right - left >= 0.25) parts.push([left, right])
+  }
+  const total = parts.reduce((sum, [left, right]) => sum + (right - left), 0)
+  if (total < minTotal) return segments
+  return [...parts, ...segments]
+}
+
 export function previewZoom(
   segments: IPreviewSpan[],
   time: number,

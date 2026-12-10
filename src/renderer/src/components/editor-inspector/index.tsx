@@ -10,17 +10,19 @@ import type { IInspectorTabProps } from './types'
 interface IEditorInspectorProps extends IInspectorTabProps {
   locked: boolean
   insights: ReactNode
+  cover: ReactNode
   onChooseMusic: () => void
 }
 
-type IInspectorTab = 'cut' | 'captions' | 'frame' | 'sound' | 'ai'
+type IInspectorTab = 'cut' | 'captions' | 'frame' | 'sound' | 'ai' | 'cover'
 
 const tabs: { value: IInspectorTab; label: string }[] = [
   { value: 'cut', label: 'Монтаж' },
   { value: 'captions', label: 'Субтитры' },
   { value: 'frame', label: 'Кадр' },
   { value: 'sound', label: 'Звук' },
-  { value: 'ai', label: 'AI' }
+  { value: 'ai', label: 'AI' },
+  { value: 'cover', label: 'Обложка' }
 ]
 
 function isInspectorTab(value: string): value is IInspectorTab {
@@ -31,6 +33,7 @@ export function EditorInspector({
   settings,
   locked,
   insights,
+  cover,
   onChange,
   onEnhancementsChange,
   onChooseMusic
@@ -64,6 +67,9 @@ export function EditorInspector({
         </Tabs.Panel>
         <Tabs.Panel value="ai" className={styles.panel}>
           {insights}
+        </Tabs.Panel>
+        <Tabs.Panel value="cover" className={styles.panel}>
+          {cover}
         </Tabs.Panel>
       </Tabs>
     </aside>

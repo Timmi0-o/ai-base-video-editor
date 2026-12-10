@@ -1,8 +1,9 @@
 import { Button } from '@timmi0-o/frontend-core/ui-kit'
-import { FileText, RotateCcw, Scissors, Sparkles } from 'lucide-react'
+import { FileText, RotateCcw, Scissors, Sparkles, Undo2 } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ITranscriptWord } from '../../../../shared/i-cut'
 import styles from './transcript-editor.module.css'
+import { phraseAround } from '@/utils/preview-edit'
 
 interface ITranscriptEditorProps {
   words: ITranscriptWord[] | null
@@ -14,6 +15,12 @@ interface ITranscriptEditorProps {
   onTranscribe: () => void
   onChange: (words: ITranscriptWord[]) => void
   onSeek: (seconds: number) => void
+  hookRange: [number, number] | null
+  hookPinned: boolean
+  canUndo: boolean
+  onPinHook: (start: number, end: number) => void
+  onClearHook: () => void
+  onUndo: () => void
 }
 
 const skeletonWidths = [92, 76, 88, 64, 82, 70, 90, 58]
@@ -42,7 +49,13 @@ export function TranscriptEditor({
   disabled,
   onTranscribe,
   onChange,
-  onSeek
+  onSeek,
+  hookRange,
+  hookPinned,
+  canUndo,
+  onPinHook,
+  onClearHook,
+  onUndo
 }: ITranscriptEditorProps) {
   const [cutMode, setCutMode] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -191,6 +204,27 @@ export function TranscriptEditor({
                 Вернуть · {deletedCount}
               </Button>
             ) : null}
+            <Button
+              variant="secondary"
+              size="xs"
+              isDisabled={disabled}
+              onClick={() => {
+                const index = anchorIndex ?? (playingIndex >= 0 ? playingIndex : 0)
+                const phrase = phraseAround(words, index)
+                if (phrase) onPinHook(phrase[0], phrase[1])
+              }}
+            >
+              Фраза в начало
+            </Button>
+            {hookPinned ? (
+              <Button variant="ghost" size="xs" isDisabled={disabled} onClick={onClearHook}>
+                Автовыбор
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="xs" isDisabled={disabled || !canUndo} onClick={onUndo}>
+              <Undo2 size={13} strokeWidth={2} aria-hidden="true" />
+              Отменить
+            </Button>
           </div>
 
           <div ref={wordsRef} className={styles.words}>
@@ -222,6 +256,7 @@ export function TranscriptEditor({
                   data-deleted={Boolean(word.deleted)}
                   data-filler={Boolean(word.filler)}
                   data-playing={index === playingIndex}
+                  data-hook={Boolean(hookRange && !word.deleted && word.end > hookRange[0] && word.start < hookRange[1])}
                   data-cut-mode={cutMode}
                   disabled={disabled}
                   onClick={(event) => {

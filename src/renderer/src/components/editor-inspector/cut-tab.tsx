@@ -53,7 +53,7 @@ export function CutTab({ settings, onChange, onEnhancementsChange }: IInspectorT
         />
         <SettingSwitch
           label="Сильная фраза в начале"
-          description="Короткий кусок из середины встанет первым, затем ролик пойдёт целиком"
+          description="Короткий кусок из середины встанет первым и в превью, и в файле. Фразу можно выбрать в тексте слева."
           isChecked={settings.hook}
           onCheckedChange={(hook) => onChange({ hook })}
         />

@@ -24,14 +24,6 @@ const looks: { value: ICutLook; label: string }[] = [
 
 export function FrameTab({ settings, onChange, onEnhancementsChange }: IInspectorTabProps) {
   const selectAspect = (aspect: ICutAspect) => {
-    if (aspect === '9:16' && settings.captionPosition === 0.08) {
-      onChange({ aspect, captionPosition: 0.24 })
-      return
-    }
-    if (aspect === 'original' && settings.captionPosition === 0.24) {
-      onChange({ aspect, captionPosition: 0.08 })
-      return
-    }
     onChange({ aspect })
   }
 

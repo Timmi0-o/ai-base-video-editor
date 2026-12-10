@@ -32,7 +32,7 @@
 .tabs [role='tablist'] {
   min-width: 100%;
   justify-content: flex-start;
-  gap: 14px;
+  gap: 8px;
 }
 
 .panel {
@@ -232,4 +232,24 @@
 .fileHint {
   color: var(--app-text-muted);
   font-size: 12px;
+}
+
+.note {
+  margin: 0;
+  color: var(--app-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.coverResult {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.coverImage {
+  width: 100%;
+  border-radius: 10px;
+  background: #111;
 }
