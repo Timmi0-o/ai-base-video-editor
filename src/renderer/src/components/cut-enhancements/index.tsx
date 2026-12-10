@@ -1,4 +1,6 @@
+import { Button, Select } from '@timmi0-o/frontend-core/ui-kit'
 import type { ICutEnhancements, ICutLook } from '../../../../shared/i-cut'
+import { SettingSwitch } from '@/components/setting-switch'
 import { fileLabel } from '@/utils/file-label'
 import styles from './cut-enhancements.module.css'
 
@@ -39,45 +41,32 @@ export function CutEnhancements({ value, disabled, captionsOn, onChange, onChoos
     <div className={styles.group}>
       <span className={styles.heading}>Улучшения</span>
 
-      {toggles.map((toggle) => (
-        <label key={toggle.key} className={styles.toggle}>
-          <span className={styles.text}>
-            <span className={styles.title}>{toggle.title}</span>
-            <span className={styles.hint}>{toggle.hint}</span>
-          </span>
-          <input
-            className={styles.switch}
-            type="checkbox"
-            role="switch"
-            checked={toggle.key === 'keywords' && !captionsOn ? false : value[toggle.key]}
-            disabled={disabled || (toggle.key === 'keywords' && !captionsOn)}
-            onChange={(event) => onChange({ ...value, [toggle.key]: event.target.checked })}
+      {toggles.map((toggle) => {
+        const locked = toggle.key === 'keywords' && !captionsOn
+        return (
+          <SettingSwitch
+            key={toggle.key}
+            label={toggle.title}
+            description={toggle.hint}
+            isChecked={locked ? false : value[toggle.key]}
+            isDisabled={disabled || locked}
+            onCheckedChange={(isChecked) => onChange({ ...value, [toggle.key]: isChecked })}
           />
-        </label>
-      ))}
+        )
+      })}
 
-      <label className={styles.toggle}>
-        <span className={styles.text}>
-          <span className={styles.title}>Стиль цвета</span>
-        </span>
-        <select
-          className={styles.select}
-          value={value.look}
-          disabled={disabled}
-          onChange={(event) => {
-            const next = looks.find((look) => look.value === event.target.value)
-            if (next) onChange({ ...value, look: next.value })
-          }}
-        >
-          {looks.map((look) => (
-            <option key={look.value} value={look.value}>
-              {look.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Select
+        label="Стиль цвета"
+        options={looks}
+        value={value.look}
+        isDisabled={disabled}
+        onChange={(next) => {
+          const look = looks.find((item) => item.value === next)
+          if (look) onChange({ ...value, look: look.value })
+        }}
+      />
 
-      <div className={styles.toggle}>
+      <div className={styles.music}>
         <span className={styles.text}>
           <span className={styles.title}>Фоновая музыка</span>
           <span className={styles.hint}>
@@ -85,18 +74,13 @@ export function CutEnhancements({ value, disabled, captionsOn, onChange, onChoos
           </span>
         </span>
         {value.musicPath ? (
-          <button
-            className={styles.button}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange({ ...value, musicPath: null })}
-          >
+          <Button variant="secondary" size="sm" isDisabled={disabled} onClick={() => onChange({ ...value, musicPath: null })}>
             Убрать
-          </button>
+          </Button>
         ) : (
-          <button className={styles.button} type="button" disabled={disabled} onClick={onChooseMusic}>
+          <Button variant="secondary" size="sm" isDisabled={disabled} onClick={onChooseMusic}>
             Выбрать
-          </button>
+          </Button>
         )}
       </div>
     </div>

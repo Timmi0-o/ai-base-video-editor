@@ -14,3 +14,5 @@ pipeline/out
 pipeline/dist
 pipeline/.DS_Store
 pipeline/__pycache__
+
+.npmrc

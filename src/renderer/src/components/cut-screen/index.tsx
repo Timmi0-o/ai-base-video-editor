@@ -1,10 +1,16 @@
+import { Button, Select, Slider } from '@timmi0-o/frontend-core/ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import captionFont from '../../../../../pipeline/fonts/Montserrat-ExtraBold.ttf'
 import type { ICutEnhancements, ICutProgress, ICutStage } from '../../../../shared/i-cut'
 import { CutEnhancements } from '@/components/cut-enhancements'
 import { CutProgress } from '@/components/cut-progress'
+import { SettingSwitch } from '@/components/setting-switch'
 import { fileLabel } from '@/utils/file-label'
 import styles from './cut-screen.module.css'
+
+function sliderNumber(value: number | readonly number[]): number {
+  return typeof value === 'number' ? value : (value[0] ?? 0)
+}
 
 const defaultEnhancements: ICutEnhancements = {
   cleanAudio: true,
@@ -156,10 +162,10 @@ export function CutScreen() {
         </header>
 
         {!inputPath ? (
-          <button className={styles.drop} type="button" onClick={() => void chooseVideo()}>
+          <Button className={styles.drop} variant="unstyled" onClick={() => void chooseVideo()}>
             <span className={styles.dropTitle}>Выбрать видео</span>
             <span className={styles.meta}>mp4, mov и другие записи с этого компьютера</span>
-          </button>
+          </Button>
         ) : (
         <div className={styles.workspace}>
           <div className={styles.preview}>
@@ -202,87 +208,56 @@ export function CutScreen() {
 
           <div className={styles.group}>
             <span className={styles.groupTitle}>Тишина</span>
-            <label className={styles.toggle}>
-              <span className={styles.toggleText}>
-                <span className={styles.toggleTitle}>Вырезать паузы</span>
-                <span className={styles.meta}>
-                  {cutSilence ? 'Склейка резким кадром' : 'Пока выключено, ролик остаётся целиком'}
-                </span>
-              </span>
-              <input
-                className={styles.switch}
-                type="checkbox"
-                role="switch"
-                checked={cutSilence}
-                onChange={(event) => setCutSilence(event.target.checked)}
-              />
-            </label>
+            <SettingSwitch
+              label="Вырезать паузы"
+              description={cutSilence ? 'Склейка резким кадром' : 'Пока выключено, ролик остаётся целиком'}
+              isChecked={cutSilence}
+              onCheckedChange={setCutSilence}
+            />
             {cutSilence ? (
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>Резать паузы длиннее</span>
-                <span className={styles.row}>
-                  <input
-                    className={styles.range}
-                    type="range"
-                    min={0.3}
-                    max={1.2}
-                    step={0.1}
-                    value={minSilenceSeconds}
-                    onChange={(event) => setMinSilenceSeconds(Number(event.target.value))}
-                  />
-                  <span className={styles.value}>{minSilenceSeconds.toFixed(1)} с</span>
-                </span>
-              </label>
+              <Slider
+                label="Резать паузы длиннее"
+                min={0.3}
+                max={1.2}
+                step={0.1}
+                value={minSilenceSeconds}
+                formatValue={(value) => `${value.toFixed(1)} с`}
+                onValueChange={(value) => setMinSilenceSeconds(sliderNumber(value))}
+              />
             ) : null}
           </div>
 
           <div className={styles.group}>
             <span className={styles.groupTitle}>Субтитры</span>
-            <label className={styles.toggle}>
-              <span className={styles.toggleText}>
-                <span className={styles.toggleTitle}>Вшить субтитры</span>
-                <span className={styles.meta}>Слово подсвечивается по ходу речи</span>
-              </span>
-              <input
-                className={styles.switch}
-                type="checkbox"
-                role="switch"
-                checked={captions}
-                onChange={(event) => setCaptions(event.target.checked)}
-              />
-            </label>
+            <SettingSwitch
+              label="Вшить субтитры"
+              description="Слово подсвечивается по ходу речи"
+              isChecked={captions}
+              onCheckedChange={setCaptions}
+            />
             {captions ? (
               <>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Размер</span>
-                  <span className={styles.row}>
-                    <input
-                      className={styles.range}
-                      type="range"
-                      min={0.7}
-                      max={1.5}
-                      step={0.1}
-                      value={captionScale}
-                      onChange={(event) => setCaptionScale(Number(event.target.value))}
-                    />
-                    <span className={styles.value}>{Math.round(captionScale * 100)}%</span>
-                  </span>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Язык речи</span>
-                  <select
-                    className={styles.select}
-                    value={language}
-                    onChange={(event) => {
-                      const next = event.target.value
-                      if (next === 'ru' || next === 'en' || next === 'auto') setLanguage(next)
-                    }}
-                  >
-                    <option value="ru">Русский</option>
-                    <option value="en">English</option>
-                    <option value="auto">Определить</option>
-                  </select>
-                </label>
+                <Slider
+                  label="Размер"
+                  min={0.7}
+                  max={1.5}
+                  step={0.1}
+                  value={captionScale}
+                  formatValue={(value) => `${Math.round(value * 100)}%`}
+                  onValueChange={(value) => setCaptionScale(sliderNumber(value))}
+                />
+                <Select
+                  label="Язык речи"
+                  options={[
+                    { value: 'ru', label: 'Русский' },
+                    { value: 'en', label: 'English' },
+                    { value: 'auto', label: 'Определить' }
+                  ]}
+                  value={language}
+                  onChange={(next) => {
+                    if (next === 'ru' || next === 'en' || next === 'auto') setLanguage(next)
+                  }}
+                />
               </>
             ) : null}
           </div>
@@ -296,43 +271,37 @@ export function CutScreen() {
           />
 
           <div className={styles.actions}>
-            <button className={styles.secondary} type="button" onClick={() => void chooseVideo()}>
-              {inputPath ? 'Другое видео' : 'Выбрать видео'}
-            </button>
-            <button
-              className={styles.secondary}
-              type="button"
-              disabled={!inputPath}
+            <Button variant="secondary" onClick={() => void chooseVideo()}>
+              Другое видео
+            </Button>
+            <Button
+              variant="secondary"
+              isDisabled={!inputPath}
               title="Собрать только первую минуту, чтобы проверить настройки"
               onClick={() => void start(PREVIEW_SECONDS)}
             >
               Проба 1 мин
-            </button>
-            <button
-              className={styles.primary}
-              type="button"
-              disabled={!inputPath}
-              onClick={() => void start(null)}
-            >
+            </Button>
+            <Button variant="primary" isDisabled={!inputPath} onClick={() => void start(null)}>
               Собрать
-            </button>
+            </Button>
           </div>
 
-          <button className={styles.link} type="button" onClick={() => void chooseOutput()}>
+          <Button variant="ghost" size="sm" onClick={() => void chooseOutput()}>
             Изменить папку сохранения
-          </button>
+          </Button>
           {phase === 'error' ? <p className={styles.error}>{error}</p> : null}
           {phase === 'done' && resultPath ? (
-            <button className={styles.link} type="button" onClick={() => void window.cut.reveal(resultPath)}>
+            <Button variant="ghost" size="sm" onClick={() => void window.cut.reveal(resultPath)}>
               Показать в Finder
-            </button>
+            </Button>
           ) : null}
           </div>
 
           {running ? (
-            <button className={styles.cancel} type="button" onClick={() => void window.cut.cancel()}>
+            <Button variant="danger" onClick={() => void window.cut.cancel()}>
               Остановить
-            </button>
+            </Button>
           ) : null}
         </section>
           </div>
