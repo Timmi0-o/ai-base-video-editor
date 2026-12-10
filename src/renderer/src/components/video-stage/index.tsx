@@ -1,12 +1,13 @@
 import { Button } from '@timmi0-o/frontend-core/ui-kit'
 import { Pause, Play, SkipBack, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { ISilenceAnalysis, ITranscriptWord, IYouTubeChapter } from '../../../../shared/i-cut'
 import { CaptionPreview } from '@/components/caption-preview'
 import { SilenceTimeline } from '@/components/silence-timeline'
 import type { IEditorSettings } from '@/utils/editor-settings'
 import { formatDuration } from '@/utils/format-time'
 import { mediaSrc } from '@/utils/media-src'
+import { previewSegments, previewZoom, snapToKept, type IPreviewSpan } from '@/utils/preview-edit'
 import styles from './video-stage.module.css'
 
 interface IVideoStageProps {
@@ -53,6 +54,29 @@ export function VideoStage({
   const [liveTime, setLiveTime] = useState<number | null>(null)
   const vertical = settings.aspect === '9:16'
   const shownTime = liveTime ?? currentTime
+  const sourceDuration = analysis && analysis.duration > 0 ? analysis.duration : duration
+  const segments = useMemo(
+    () =>
+      previewSegments({
+        duration: sourceDuration,
+        analysis,
+        cutSilence: settings.cutSilence,
+        minSilenceSeconds: settings.minSilenceSeconds,
+        words
+      }),
+    [sourceDuration, analysis, settings.cutSilence, settings.minSilenceSeconds, words]
+  )
+  const segmentsRef = useRef<IPreviewSpan[]>(segments)
+  segmentsRef.current = segments
+  const zoomMode = settings.enhancements.shotZoom ? 'shot' : settings.enhancements.zoomCuts ? 'cuts' : 'none'
+  const zoom = previewZoom(segments, shownTime, zoomMode, settings.enhancements.shotZoomMinSeconds)
+
+  const seekKept = useCallback(
+    (seconds: number) => {
+      onSeek(snapToKept(seconds, segmentsRef.current))
+    },
+    [onSeek]
+  )
 
   useEffect(() => {
     const video = videoRef.current
@@ -62,12 +86,26 @@ export function VideoStage({
     }
     let frameId = 0
     const tick = () => {
+      const kept = segmentsRef.current
+      const snapped = snapToKept(video.currentTime, kept)
+      if (Math.abs(snapped - video.currentTime) > 0.03) {
+        const last = kept[kept.length - 1]
+        if (last && video.currentTime > last[1]) video.pause()
+        video.currentTime = snapped
+      }
       setLiveTime(video.currentTime)
       frameId = window.requestAnimationFrame(tick)
     }
     frameId = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frameId)
   }, [playing, videoRef])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || playing) return
+    const snapped = snapToKept(video.currentTime, segments)
+    if (Math.abs(snapped - video.currentTime) > 0.03) onSeek(snapped)
+  }, [segments, playing, videoRef, onSeek])
 
   useEffect(() => {
     setPreviewError(false)
@@ -104,12 +142,12 @@ export function VideoStage({
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
         const delta = event.key === 'ArrowLeft' ? -5 : 5
-        onSeek(Math.max(0, Math.min(video.duration || 0, video.currentTime + delta)))
+        seekKept(Math.max(0, Math.min(video.duration || 0, video.currentTime + delta)))
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [videoRef, onSeek])
+  }, [videoRef, seekKept])
 
   const ratio = vertical ? 9 / 16 : sourceRatio
   const frameStyle: CSSProperties & Record<'--ratio', number> = { '--ratio': ratio }
@@ -121,7 +159,11 @@ export function VideoStage({
           <video
             ref={videoRef}
             className={styles.player}
-            style={vertical ? { objectPosition: `${(settings.cropX + 1) * 50}% 50%` } : undefined}
+            style={{
+              objectPosition: vertical ? `${(settings.cropX + 1) * 50}% 50%` : undefined,
+              transform: zoom > 1.004 ? `scale(${zoom})` : undefined,
+              transformOrigin: vertical ? `${(settings.cropX + 1) * 50}% 50%` : '50% 50%'
+            }}
             src={mediaSrc(inputPath)}
             preload="auto"
             muted={muted}
@@ -168,7 +210,7 @@ export function VideoStage({
 
       <div className={styles.dock}>
         <div className={styles.transport}>
-          <Button variant="ghost" size="sm" isIconOnly aria-label="В начало" onClick={() => onSeek(0)}>
+          <Button variant="ghost" size="sm" isIconOnly aria-label="В начало" onClick={() => seekKept(0)}>
             <SkipBack size={16} strokeWidth={2} />
           </Button>
           <Button
@@ -207,7 +249,7 @@ export function VideoStage({
           minSilenceSeconds={settings.minSilenceSeconds}
           currentTime={shownTime}
           chapters={chapters}
-          onSeek={onSeek}
+          onSeek={seekKept}
         />
       </div>
     </div>

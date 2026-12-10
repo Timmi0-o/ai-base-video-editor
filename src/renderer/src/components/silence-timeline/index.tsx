@@ -1,11 +1,9 @@
 import { useMemo, useRef, type PointerEvent } from 'react'
 import type { ISilenceAnalysis, IYouTubeChapter } from '../../../../shared/i-cut'
 import { formatDuration } from '@/utils/format-time'
+import { speechSegments } from '@/utils/preview-edit'
 import styles from './silence-timeline.module.css'
 
-const PAD_PRE = 0.04
-const PAD_POST = 0.06
-const MIN_SEG = 0.34
 const RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
 
 interface ISilenceTimelineProps {
@@ -17,41 +15,6 @@ interface ISilenceTimelineProps {
   currentTime: number
   chapters: IYouTubeChapter[]
   onSeek: (seconds: number) => void
-}
-
-function computeSpeechSegments(
-  silences: [number, number][],
-  duration: number,
-  minSilenceSeconds: number
-): [number, number][] {
-  const active = silences.filter(([start, end]) => end - start >= minSilenceSeconds)
-  let cursor = 0
-  const raw: [number, number][] = []
-  for (const [start, end] of active) {
-    if (start - cursor >= 0.28) raw.push([cursor, start])
-    cursor = end
-  }
-  if (duration - cursor >= 0.28) raw.push([cursor, duration])
-
-  const padded: [number, number][] = []
-  for (const [start, end] of raw) {
-    let nextStart = Math.max(0, start - PAD_PRE)
-    const nextEnd = Math.min(duration, end + PAD_POST)
-    if (padded.length > 0 && nextStart < padded[padded.length - 1][1]) {
-      nextStart = padded[padded.length - 1][1]
-    }
-    if (nextEnd - nextStart >= MIN_SEG) padded.push([nextStart, nextEnd])
-  }
-
-  const merged: [number, number][] = []
-  for (const [start, end] of padded) {
-    if (merged.length > 0 && start <= merged[merged.length - 1][1] + 0.08) {
-      merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], end)
-    } else {
-      merged.push([start, end])
-    }
-  }
-  return merged
 }
 
 function percent(seconds: number, duration: number): string {
@@ -73,7 +36,7 @@ export function SilenceTimeline({
 
   const stats = useMemo(() => {
     if (!analysis || analysis.duration <= 0) return null
-    const segments = computeSpeechSegments(analysis.silences, analysis.duration, minSilenceSeconds)
+    const segments = speechSegments(analysis.silences, analysis.duration, minSilenceSeconds)
     const kept = segments.reduce((sum, [start, end]) => sum + (end - start), 0)
     const removed = Math.max(0, analysis.duration - kept)
     return { segments, kept, removed, cuts: Math.max(0, segments.length - 1) }
