@@ -21,7 +21,7 @@ MIN_SEG = 0.34
 PAD_PRE = 0.04
 PAD_POST = 0.06
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
-LOOKS = ("none", "film", "warm", "cool")
+LOOKS = ("none", "clean", "film", "sunset", "warm", "cool", "fade", "vivid")
 
 
 def probe(path):

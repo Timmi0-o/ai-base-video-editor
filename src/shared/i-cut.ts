@@ -1,4 +1,4 @@
-export type ICutLook = 'none' | 'film' | 'warm' | 'cool'
+export type ICutLook = 'none' | 'clean' | 'film' | 'sunset' | 'warm' | 'cool' | 'fade' | 'vivid'
 
 export interface ICutEnhancements {
   cleanAudio: boolean

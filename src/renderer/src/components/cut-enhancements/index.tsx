@@ -6,7 +6,7 @@ type IToggleKey = 'cleanAudio' | 'autoColor' | 'zoomCuts' | 'keywords'
 
 const toggles: { key: IToggleKey; title: string; hint: string }[] = [
   { key: 'cleanAudio', title: 'Чистый звук', hint: 'Шумодав и громкость как на YouTube' },
-  { key: 'autoColor', title: 'Автоцвет', hint: 'Баланс белого и уровни по всему ролику' },
+  { key: 'autoColor', title: 'Автоцвет', hint: 'Чуть больше контраста, оттенок кожи не меняется' },
   { key: 'zoomCuts', title: 'Зум на склейках', hint: 'Прячет прыжки кадра' },
   {
     key: 'keywords',
@@ -17,9 +17,13 @@ const toggles: { key: IToggleKey; title: string; hint: string }[] = [
 
 const looks: { value: ICutLook; label: string }[] = [
   { value: 'none', label: 'Без стиля' },
+  { value: 'clean', label: 'Чисто' },
   { value: 'film', label: 'Кино' },
+  { value: 'sunset', label: 'Закат' },
   { value: 'warm', label: 'Тёплый' },
-  { value: 'cool', label: 'Холодный' }
+  { value: 'cool', label: 'Холодный' },
+  { value: 'fade', label: 'Плёнка' },
+  { value: 'vivid', label: 'Сочно' }
 ]
 
 interface ICutEnhancementsProps {

@@ -8,7 +8,9 @@ from tools import FFMPEG, status
 
 SAMPLE_FRAMES = 24
 LUT_SIZE = 33
-AUTO_SATURATION = 1.06
+# White balance only nudges neutrals. A full gray-world pass treats skin as a color cast and turns it green.
+WB_STRENGTH = 0.35
+WB_LIMIT = 0.015
 
 
 def sample_frames(source, segments):
@@ -49,29 +51,34 @@ def measure_correction(source, segments):
     if not frames:
         return None
     pixels = np.concatenate([frame.reshape(-1, 3) for frame in frames]).astype(np.float64) / 255.0
-    low = np.clip(np.percentile(pixels, 0.5, axis=0), 0.0, 0.12)
-    high = np.clip(np.percentile(pixels, 99.5, axis=0), 0.72, 1.0)
-    stretched = np.clip((pixels - low) / (high - low), 0.0, 1.0)
-    means = stretched.mean(axis=0)
-    gray = means.mean()
-    gains = np.clip(1.0 + (gray / np.maximum(means, 1e-4) - 1.0) * 0.6, 0.85, 1.2)
-    return low, high, gains
+    luma = luminance(pixels)
+    # One black and white point for all channels, so contrast does not repaint skin.
+    low = float(np.clip(np.percentile(luma, 0.4), 0.0, 0.05))
+    high = float(np.clip(np.percentile(luma, 99.7), 0.92, 1.0))
+    span = max(high - low, 1e-4)
+    peak = pixels.max(axis=-1)
+    chroma = (peak - pixels.min(axis=-1)) / np.maximum(peak, 1e-4)
+    neutral = (chroma < 0.08) & (luma > 0.3) & (luma < 0.8)
+    gains = np.ones(3)
+    if neutral.mean() > 0.03:
+        means = pixels[neutral].mean(axis=0)
+        toward = means.mean() / np.maximum(means, 1e-4)
+        gains = np.clip(1.0 + (toward - 1.0) * WB_STRENGTH, 1.0 - WB_LIMIT, 1.0 + WB_LIMIT)
+        gains[1] = min(gains[1], gains[0])
+    return low, high, gains, span
 
 
-def levels_filter(low, high, gains):
-    parts = []
-    for index, channel in enumerate("rgb"):
-        gain = gains[index]
-        top = high[index] if gain <= 1 else low[index] + (high[index] - low[index]) / gain
-        parts.append(f"{channel}imin={low[index]:.4f}:{channel}imax={top:.4f}:{channel}omax={min(gain, 1.0):.4f}")
-    saturation = f"clip((val-128)*{AUTO_SATURATION}+128\\,minval\\,maxval)"
-    return f"colorlevels={':'.join(parts)},format=yuv420p,lutyuv=u={saturation}:v={saturation}"
+def levels_filter(low, high, gains, span):
+    parts = [
+        f"{channel}imin={low:.4f}:{channel}imax={high:.4f}:{channel}omax={gains[index]:.4f}"
+        for index, channel in enumerate("rgb")
+    ]
+    return "colorlevels=" + ":".join(parts)
 
 
 def apply_correction(rgb, correction):
-    low, high, gains = correction
-    rgb = np.clip(np.clip((rgb - low) / (high - low), 0.0, 1.0) * gains, 0.0, 1.0)
-    return np.clip(saturate(rgb, AUTO_SATURATION), 0.0, 1.0)
+    low, high, gains, span = correction
+    return np.clip((rgb - low) / span * gains, 0.0, 1.0)
 
 
 def luminance(rgb):
@@ -88,20 +95,34 @@ def s_curve(rgb, amount):
     return rgb + (smooth - rgb) * amount
 
 
+def split_tone(rgb, shadow, highlight):
+    luma = luminance(rgb)[..., None]
+    return rgb + (1.0 - luma) ** 2 * shadow + luma**2 * highlight
+
+
 def grade(rgb, look):
+    if look == "clean":
+        return saturate(s_curve(rgb, 0.2), 1.04)
     if look == "film":
-        rgb = s_curve(rgb, 0.35)
-        luma = luminance(rgb)[..., None]
-        shadows = (1 - luma) ** 2
-        highlights = luma**2
-        rgb = rgb + shadows * np.array([-0.035, 0.005, 0.045]) + highlights * np.array([0.045, 0.012, -0.035])
-        rgb = saturate(rgb, 0.9)
-        return 0.03 + rgb * 0.95
+        rgb = split_tone(s_curve(rgb, 0.32), np.array([-0.03, 0.0, 0.04]), np.array([0.04, 0.008, -0.03]))
+        return 0.035 + saturate(rgb, 0.9) * 0.93
+    if look == "sunset":
+        rgb = split_tone(s_curve(rgb, 0.28), np.array([-0.04, 0.01, 0.07]), np.array([0.07, 0.02, -0.05]))
+        warmth = np.clip((rgb[..., 0] - rgb[..., 2]) * 1.4, 0.0, 1.0)[..., None]
+        rgb = rgb + warmth * np.array([0.025, 0.0, -0.03])
+        return saturate(rgb, 1.08)
     if look == "warm":
-        rgb = rgb * np.array([1.05, 1.01, 0.92]) + np.array([0.012, 0.004, 0.0])
-        return s_curve(saturate(rgb, 1.05), 0.15)
-    rgb = rgb * np.array([0.94, 1.0, 1.06]) + np.array([0.0, 0.004, 0.014])
-    return s_curve(saturate(rgb, 0.95), 0.15)
+        rgb = rgb * np.array([1.06, 1.02, 0.9]) + np.array([0.012, 0.004, 0.0])
+        return s_curve(saturate(rgb, 1.04), 0.16)
+    if look == "cool":
+        rgb = rgb * np.array([0.94, 0.98, 1.06]) + np.array([0.0, 0.0, 0.012])
+        return s_curve(saturate(rgb, 0.98), 0.16)
+    if look == "fade":
+        rgb = 0.09 + s_curve(rgb, 0.12) * 0.82
+        return saturate(rgb, 0.78)
+    if look == "vivid":
+        return saturate(s_curve(rgb, 0.4), 1.2)
+    return rgb
 
 
 def write_lut(look, correction, path):

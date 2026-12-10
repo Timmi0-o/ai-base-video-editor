@@ -5,7 +5,7 @@ import path from 'path'
 import type { ICutEnhancements, ICutProgress, ICutRequest, ICutStage } from '../shared/i-cut'
 
 const languages = new Set(['ru', 'en', 'auto'])
-const looks = new Set(['none', 'film', 'warm', 'cool'])
+const looks = new Set(['none', 'clean', 'film', 'sunset', 'warm', 'cool', 'fade', 'vivid'])
 const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'color', 'montage', 'final']
 
 let mainWindow: BrowserWindow | null = null
