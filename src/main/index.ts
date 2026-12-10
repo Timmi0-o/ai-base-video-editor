@@ -77,10 +77,15 @@ function isEnhancements(value: unknown): value is ICutEnhancements {
   if (!value || typeof value !== 'object') return false
   const look = field(value, 'look')
   const musicPath = field(value, 'musicPath')
+  const shotZoomMinSeconds = field(value, 'shotZoomMinSeconds')
   return (
     typeof field(value, 'cleanAudio') === 'boolean' &&
     typeof field(value, 'autoColor') === 'boolean' &&
     typeof field(value, 'zoomCuts') === 'boolean' &&
+    typeof field(value, 'shotZoom') === 'boolean' &&
+    typeof shotZoomMinSeconds === 'number' &&
+    shotZoomMinSeconds >= 1 &&
+    shotZoomMinSeconds <= 8 &&
     typeof field(value, 'keywords') === 'boolean' &&
     typeof look === 'string' &&
     looks.has(look) &&
@@ -113,7 +118,8 @@ function enhancementArgs(enhancements: ICutEnhancements): string[] {
   const args = ['--look', enhancements.look]
   if (enhancements.cleanAudio) args.push('--clean-audio')
   if (enhancements.autoColor) args.push('--auto-color')
-  if (enhancements.zoomCuts) args.push('--zoom-cuts')
+  if (enhancements.zoomCuts && !enhancements.shotZoom) args.push('--zoom-cuts')
+  if (enhancements.shotZoom) args.push('--shot-zoom', '--shot-zoom-min', String(enhancements.shotZoomMinSeconds))
   if (enhancements.keywords) args.push('--keywords')
   if (enhancements.musicPath) args.push('--music', enhancements.musicPath)
   return args

@@ -1,13 +1,24 @@
 """Frame-exact chunks with captions burned in, joined without re-encoding video."""
 
+import re
+import subprocess
+from pathlib import Path
+
 from audio import audio_graph
-from tools import FFMPEG, progress, run, status
+from cache import digest, read_json, source_identity, write_json
+from tools import FFMPEG, log, progress, run, status
 
 CHUNK_SIZE = 12
 ZOOM_SCALE = 1.1
+PUSH = 0.07
+FULL_PUSH_SECONDS = 1.6
+SCENE_THRESHOLD = 0.4
+MIN_SHOT = 0.5
 AUDIO_EDGE = 0.012
 SAMPLE_RATE = 48000
 SEEK_MARGIN = 1.0
+SCENE_TIME = re.compile(r"pts_time:([0-9.]+)")
+SCENE_SCORE = re.compile(r"lavfi\.scene_score=([0-9.]+)")
 
 
 def frame_seconds(rate):
@@ -37,7 +48,98 @@ def zoom_filter(width, height):
     return f",crop={crop_w}:{crop_h},scale={width}:{height}:flags=lanczos,setsar=1"
 
 
-def chunk_graph(chunk, info, zoom, color, overlay_shift):
+def scene_cuts(source, duration):
+    source = Path(source)
+    key = digest("scenes", source_identity(source), round(duration, 3), SCENE_THRESHOLD, MIN_SHOT)
+    cached = read_json("scenes", key)
+    if isinstance(cached, list):
+        status("Смены кадра уже найдены, беру из кэша")
+        return [float(item) for item in cached if isinstance(item, (int, float))]
+    status("Ищу смены кадра")
+    proc = subprocess.run(
+        [
+            FFMPEG,
+            "-hide_banner",
+            "-t",
+            f"{duration:.3f}",
+            "-i",
+            str(source),
+            "-an",
+            "-vf",
+            f"scale=320:-2,select='gt(scene,{SCENE_THRESHOLD})',metadata=print",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        tail = proc.stderr.strip().splitlines()
+        reason = next((line for line in reversed(tail) if "rror" in line or "nvalid" in line), tail[-1] if tail else "")
+        raise RuntimeError(f"Не удалось найти смены кадра: {reason or 'без сообщения'}")
+    pending = None
+    found = []
+    for line in proc.stderr.splitlines():
+        time_match = SCENE_TIME.search(line)
+        if time_match:
+            pending = float(time_match.group(1))
+            continue
+        score_match = SCENE_SCORE.search(line)
+        if score_match and pending is not None and float(score_match.group(1)) >= SCENE_THRESHOLD:
+            found.append(pending)
+        if score_match:
+            pending = None
+    cuts = []
+    for time in found:
+        if time < MIN_SHOT or time > duration - MIN_SHOT:
+            continue
+        if cuts and time - cuts[-1] < MIN_SHOT:
+            continue
+        cuts.append(round(time, 3))
+    write_json("scenes", key, cuts)
+    log(f"scene cuts: {len(cuts)}")
+    return cuts
+
+
+def push_amount(span):
+    return PUSH * min(1.0, max(0.0, span) / FULL_PUSH_SECONDS)
+
+
+def piece_zoom(start_at, end_at, zoom_start, zoom_end, fps):
+    span = max(end_at - start_at, 0.001)
+    return f"({zoom_start:.5f}+{(zoom_end - zoom_start):.5f}*((on/{fps:.4f})-{start_at:.4f})/{span:.4f})"
+
+
+def segment_zoom_expr(start, end, cuts, fps, min_span):
+    edges = [start, *[cut for cut in cuts if start + 0.04 < cut < end - 0.04], end]
+    pieces = []
+    for left, right in zip(edges, edges[1:]):
+        span = right - left
+        if span < 0.04:
+            continue
+        end_zoom = 1.0 if span < min_span else 1.0 + push_amount(span)
+        pieces.append((left - start, right - start, 1.0, end_zoom))
+    if not pieces:
+        return ""
+    if all(abs(zoom_start - 1.0) < 0.004 and abs(zoom_end - 1.0) < 0.004 for _, _, zoom_start, zoom_end in pieces):
+        return ""
+    expr = piece_zoom(*pieces[-1], fps)
+    for start_at, end_at, zoom_start, zoom_end in reversed(pieces[:-1]):
+        expr = f"if(lt(on/{fps:.4f}\\,{end_at:.4f})\\,{piece_zoom(start_at, end_at, zoom_start, zoom_end, fps)}\\,{expr})"
+    return expr
+
+
+def drift_filter(width, height, expr, fps):
+    return (
+        f",zoompan=z='{expr}':d=1"
+        f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+        f":s={width}x{height}:fps={fps:.4f}"
+    )
+
+
+def chunk_graph(chunk, info, zoom, color, overlay_shift, drifts=None):
     rate = info["fps"]
     step = frame_seconds(rate)
     parts = []
@@ -46,7 +148,13 @@ def chunk_graph(chunk, info, zoom, color, overlay_shift):
         samples = round(frames * step * SAMPLE_RATE)
         length = samples / SAMPLE_RATE
         edge = min(AUDIO_EDGE, length / 3)
-        zoomed = zoom_filter(info["width"], info["height"]) if zoom and (chunk["offset"] + index) % 2 else ""
+        expr = drifts[chunk["offset"] + index] if drifts is not None else ""
+        if expr:
+            zoomed = drift_filter(info["width"], info["height"], expr, 1 / frame_seconds(rate))
+        elif zoom and (chunk["offset"] + index) % 2:
+            zoomed = zoom_filter(info["width"], info["height"])
+        else:
+            zoomed = ""
         parts.append(
             f"[0:v]trim=start={start:.4f}:end={end + step * 2:.4f},setpts=PTS-STARTPTS,fps={rate},"
             f"tpad=stop_mode=clone:stop=2,trim=end_frame={frames}{zoomed},format=yuv420p[v{index}]"
@@ -68,7 +176,7 @@ def chunk_graph(chunk, info, zoom, color, overlay_shift):
     return ";\n".join(parts)
 
 
-def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress):
+def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress, drifts=None):
     seek = max(0.0, chunk["segments"][0][0] - SEEK_MARGIN)
     span = chunk["segments"][-1][1] - seek + SEEK_MARGIN
     overlay = []
@@ -89,7 +197,7 @@ def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress):
             str(source),
             *overlay,
             "-filter_complex",
-            chunk_graph(chunk, info, zoom, color, shift),
+            chunk_graph(chunk, info, zoom, color, shift, drifts),
             "-map",
             "[vout]",
             "-map",
@@ -114,7 +222,7 @@ def render_chunk(source, chunk, path, info, zoom, color, captions, on_progress):
     )
 
 
-def render_montage(source, chunks, work, info, zoom, color, captions):
+def render_montage(source, chunks, work, info, zoom, color, captions, drifts=None):
     folder = work / "chunks"
     folder.mkdir()
     total = len(chunks)
@@ -134,7 +242,7 @@ def render_montage(source, chunks, work, info, zoom, color, captions):
             captions.wait(index, lambda: report(index))
         status(f"Собираю фрагмент {index + 1} из {total}")
         path = folder / f"chunk_{index:03d}.mov"
-        render_chunk(source, chunk, path, info, zoom, color, captions, lambda fraction: report(index + fraction))
+        render_chunk(source, chunk, path, info, zoom, color, captions, lambda fraction: report(index + fraction), drifts)
         paths.append(path)
     return paths
 

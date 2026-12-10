@@ -4,6 +4,8 @@ export interface ICutEnhancements {
   cleanAudio: boolean
   autoColor: boolean
   zoomCuts: boolean
+  shotZoom: boolean
+  shotZoomMinSeconds: number
   keywords: boolean
   look: ICutLook
   musicPath: string | null

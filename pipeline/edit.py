@@ -14,7 +14,15 @@ from cache import digest, read_json, source_identity, write_json
 from captions import CaptionPieces
 from color import build_color_filter
 from keywords import mark_keywords
-from montage import join_chunks, plan_chunks, render_montage, snap_segments
+from montage import (
+    frame_seconds,
+    join_chunks,
+    plan_chunks,
+    render_montage,
+    scene_cuts,
+    segment_zoom_expr,
+    snap_segments,
+)
 from tools import FFMPEG, FFPROBE, fail, run, stage, start_log, status
 
 MIN_SEG = 0.34
@@ -236,6 +244,8 @@ def main():
     parser.add_argument("--clean-audio", action="store_true")
     parser.add_argument("--auto-color", action="store_true")
     parser.add_argument("--zoom-cuts", action="store_true")
+    parser.add_argument("--shot-zoom", action="store_true")
+    parser.add_argument("--shot-zoom-min", type=float, default=2.0)
     parser.add_argument("--keywords", action="store_true")
     parser.add_argument("--look", choices=LOOKS, default="none")
     parser.add_argument("--music")
@@ -251,6 +261,8 @@ def main():
         fail("Слишком странный порог паузы")
     if args.caption_scale < 0.6 or args.caption_scale > 1.8:
         fail("Слишком странный размер субтитров")
+    if args.shot_zoom and (args.shot_zoom_min < 1 or args.shot_zoom_min > 8):
+        fail("Слишком странный порог зума")
     music = Path(args.music) if args.music else None
     if music and not music.is_file():
         fail("Файл музыки не найден")
@@ -319,7 +331,14 @@ def main():
             stage("color")
         color = build_color_filter(source, segments, work, args.auto_color, args.look)
         stage("montage")
-        paths = render_montage(source, chunks, work, info, args.zoom_cuts, color, captions)
+        drifts = None
+        if args.shot_zoom:
+            cuts = scene_cuts(source, info["duration"])
+            fps = 1 / frame_seconds(info["fps"])
+            drifts = [segment_zoom_expr(start, end, cuts, fps, args.shot_zoom_min) for start, end in segments]
+        paths = render_montage(
+            source, chunks, work, info, args.zoom_cuts and not args.shot_zoom, color, captions, drifts
+        )
         stage("final")
         status("Свожу звук" if args.clean_audio or music else "Склеиваю ролик")
         join_chunks(paths, work, output, args.clean_audio, music, duration)

@@ -16,6 +16,8 @@ const defaultEnhancements: ICutEnhancements = {
   cleanAudio: true,
   autoColor: true,
   zoomCuts: true,
+  shotZoom: false,
+  shotZoomMinSeconds: 2,
   keywords: false,
   look: 'none',
   musicPath: null

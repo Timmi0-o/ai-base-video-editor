@@ -8,7 +8,9 @@ import './styles.css'
 
 document.body.dataset.uiKit = uiKit
 const theme = window.matchMedia('(prefers-color-scheme: dark)')
-const applyTheme = (): void => document.documentElement.classList.toggle('dark', theme.matches)
+const applyTheme = (): void => {
+  document.documentElement.classList.toggle('dark', theme.matches)
+}
 applyTheme()
 theme.addEventListener('change', applyTheme)
 
