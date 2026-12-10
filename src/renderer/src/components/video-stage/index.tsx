@@ -1,7 +1,7 @@
 import { Button } from '@timmi0-o/frontend-core/ui-kit'
 import { Pause, Play, SkipBack, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import type { ISilenceAnalysis, IYouTubeChapter } from '../../../../shared/i-cut'
+import type { ISilenceAnalysis, ITranscriptWord, IYouTubeChapter } from '../../../../shared/i-cut'
 import { CaptionPreview } from '@/components/caption-preview'
 import { SilenceTimeline } from '@/components/silence-timeline'
 import type { IEditorSettings } from '@/utils/editor-settings'
@@ -17,6 +17,7 @@ interface IVideoStageProps {
   analysis: ISilenceAnalysis | null
   analyzing: boolean
   chapters: IYouTubeChapter[]
+  words: ITranscriptWord[] | null
   overlay: ReactNode
   onTimeChange: (seconds: number) => void
   onPlayingChange: (playing: boolean) => void
@@ -37,6 +38,7 @@ export function VideoStage({
   analysis,
   analyzing,
   chapters,
+  words,
   overlay,
   onTimeChange,
   onPlayingChange,
@@ -154,6 +156,8 @@ export function VideoStage({
             showKeyword={settings.enhancements.keywords}
             introTitle={settings.introTitle}
             introSubtitle={settings.introSubtitle}
+            words={words}
+            time={shownTime}
           />
           {previewError ? <p className={styles.error}>Не удалось открыть превью этого файла</p> : null}
         </div>

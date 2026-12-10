@@ -1,4 +1,6 @@
-import type { ICaptionStyle } from '../../../../shared/i-cut'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import type { ICaptionStyle, ITranscriptWord } from '../../../../shared/i-cut'
+import { activeWordIndex, buildLiveCaptionLines, captionLineAt } from './live-caption'
 import styles from './caption-preview.module.css'
 
 interface ICaptionPreviewProps {
@@ -13,6 +15,8 @@ interface ICaptionPreviewProps {
   showKeyword: boolean
   introTitle: string
   introSubtitle: string
+  words: ITranscriptWord[] | null
+  time: number
 }
 
 export function CaptionPreview({
@@ -26,11 +30,32 @@ export function CaptionPreview({
   keywordColor,
   showKeyword,
   introTitle,
-  introSubtitle
+  introSubtitle,
+  words,
+  time
 }: ICaptionPreviewProps) {
-  if (height <= 0 || width <= 0) return null
-  const base = Math.min(width, height)
+  const [fontReady, setFontReady] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    void document.fonts.load('800 16px Montserrat').then(() => {
+      if (!cancelled) setFontReady(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const base = height > 0 && width > 0 ? Math.min(width, height) : 0
   const fontSize = Math.max(8, Math.round(base * 0.046 * scale))
+  const maxWidth = Math.min(width * 0.82, fontSize * 26)
+  const lines = useMemo(
+    () => (words && fontSize > 0 ? buildLiveCaptionLines(words, fontSize, maxWidth) : []),
+    [words, fontSize, maxWidth, fontReady]
+  )
+  const line = words ? captionLineAt(lines, time) : null
+  const activeIndex = line ? activeWordIndex(line, time) : 0
+
+  if (height <= 0 || width <= 0) return null
   const introTitleSize = Math.max(9, Math.round(base * 0.036))
   const introSubSize = Math.max(7, Math.round(base * 0.022))
   const isPill = style === 'pill'
@@ -83,7 +108,7 @@ export function CaptionPreview({
         </div>
       ) : null}
 
-      {captions ? (
+      {captions && (!words || line) ? (
         <div
           className={styles.caption}
           data-style={style}
@@ -95,12 +120,29 @@ export function CaptionPreview({
             textShadow
           }}
         >
-          <span>знаю, что </span>
-          <span className={styles.active} data-style={style} style={activeStyle}>
-            приду
-          </span>
-          <span> </span>
-          <span style={{ color: showKeyword ? keywordColor : '#ffffff' }}>главное</span>
+          {line ? (
+            line.words.map((word, index) => (
+              <Fragment key={word.id}>
+                {index > 0 ? <span className={styles.gap}>{'\u00a0'}</span> : null}
+                <span
+                  className={index === activeIndex ? styles.active : index > activeIndex ? styles.upcoming : undefined}
+                  data-style={style}
+                  style={index === activeIndex ? activeStyle : undefined}
+                >
+                  {word.text}
+                </span>
+              </Fragment>
+            ))
+          ) : (
+            <>
+              <span>знаю, что </span>
+              <span className={styles.active} data-style={style} style={activeStyle}>
+                приду
+              </span>
+              <span> </span>
+              <span style={{ color: showKeyword ? keywordColor : '#ffffff' }}>главное</span>
+            </>
+          )}
         </div>
       ) : null}
     </>

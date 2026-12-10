@@ -458,6 +458,7 @@ export function CutScreen() {
         analysis={silenceAnalysis}
         analyzing={analyzingSilence}
         chapters={insights?.chapters ?? []}
+        words={transcriptWords}
         overlay={progressCard}
         onTimeChange={setCurrentTime}
         onPlayingChange={setPlaying}

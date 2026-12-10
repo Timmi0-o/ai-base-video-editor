@@ -20,6 +20,14 @@
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
 }
 
+.gap {
+  white-space: pre;
+}
+
+.upcoming {
+  opacity: 0.86;
+}
+
 .active[data-style='pill'] {
   margin: 0 0.08em;
   padding: 0.06em 0.38em;
