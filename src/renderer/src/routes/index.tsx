@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { HomeScreen } from '@/components/home-screen'
-import { useAppShell } from '@/context/app-shell'
+import { HomeScreen } from '@/components/pages/home'
+import { useAppShell } from '@/components/providers/app-shell'
 
 export const Route = createFileRoute('/')({
   component: HomeRoute

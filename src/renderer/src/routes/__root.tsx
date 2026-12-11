@@ -1,4 +1,4 @@
-import { AppShellProvider } from '@/context/app-shell'
+import { AppShellProvider } from '@/components/providers/app-shell'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { Outlet, createRootRouteWithContext } from '@tanstack/react-router'
 

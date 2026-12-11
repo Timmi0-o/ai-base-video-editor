@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { EditorScreen } from '@/components/editor-screen'
+import { EditorScreen } from '@/components/pages/editor'
 import { editSearchSchema } from '@/lib/edit-search'
 
 export const Route = createFileRoute('/edit')({
