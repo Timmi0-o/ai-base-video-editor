@@ -1,8 +1,6 @@
-import { spawn, type ChildProcess } from 'child_process'
 import { createHash } from 'crypto'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
-import os from 'os'
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs'
 import path from 'path'
 import { Readable } from 'stream'
 import type {
@@ -10,13 +8,15 @@ import type {
   ICutEnhancements,
   ICutProgress,
   ICutRequest,
-  ICutStage,
-  ISilenceAnalysis,
   ITranscriptWord,
   IVideoInfo,
   IVideoInsights,
   IYouTubeChapter
 } from '../shared/i-cut'
+import { isCutRunning, runCut, stopCut } from './features/cut'
+import { runPythonJson } from './features/python-runner'
+import { analyzeSilence } from './features/silence'
+import { videoInfo } from './features/video-info'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -41,99 +41,52 @@ const captionAnimations = new Set(['rise', 'fade', 'zoom', 'bounce', 'slide', 'n
 const aspects = new Set(['original', '9:16'])
 const frameFills = new Set(['crop', 'blur'])
 const hexColorPattern = /^#[0-9a-fA-F]{6}$/
-const stages: ICutStage[] = ['prepare', 'silence', 'speech', 'keywords', 'color', 'montage', 'final']
 
 let mainWindow: BrowserWindow | null = null
-let cutProcess: ChildProcess | null = null
 
-function projectRoot(): string {
-  return path.resolve(import.meta.dirname, '../..')
+
+function sendProgress(progress: ICutProgress): void {
+  mainWindow?.webContents.send('cut:progress', progress)
 }
 
-function pipelineScript(name: string): string {
-  return path.join(projectRoot(), 'pipeline', name)
+
+function projectFile(inputPath: string): string {
+  const name = createHash('sha256').update(inputPath).digest('hex').slice(0, 32)
+  return path.join(app.getPath('userData'), 'projects', `${name}.json`)
 }
 
-function pipelineVenvPython(): string | null {
-  const root = projectRoot()
-  const posix = path.join(root, '.venv-pipeline', 'bin', 'python3')
-  if (existsSync(posix)) return posix
-  const win = path.join(root, '.venv-pipeline', 'Scripts', 'python.exe')
-  if (existsSync(win)) return win
-  return null
-}
-
-function pythonBinary(): string {
-  const fromEnv = process.env.CUTTER_PYTHON
-  if (fromEnv && existsSync(fromEnv)) return fromEnv
-
-  // На Mac по умолчанию системный python3 + mlx-whisper; venv — только Linux/Windows.
-  if (process.platform !== 'darwin') {
-    const venvPython = pipelineVenvPython()
-    if (venvPython) return venvPython
-  }
-
-  if (!app.isPackaged) return 'python3'
-  const candidates = [
-    '/Library/Frameworks/Python.framework/Versions/Current/bin/python3',
-    '/opt/homebrew/bin/python3',
-    '/usr/local/bin/python3'
-  ]
-  return candidates.find((candidate) => existsSync(candidate)) ?? 'python3'
-}
-
-function commandEnv(): NodeJS.ProcessEnv {
-  if (!app.isPackaged) return process.env
-  const prefix = [
-    '/Library/Frameworks/Python.framework/Versions/Current/bin',
-    '/opt/homebrew/bin',
-    '/usr/local/bin'
-  ]
-  return { ...process.env, PATH: [...prefix, process.env.PATH ?? ''].join(':') }
-}
-
-function pipelinePath(): string {
-  return pipelineScript('edit.py')
-}
-
-function runPythonJson<T>(scriptName: string, args: string[], parse: (raw: unknown) => T | null): Promise<T> {
-  const script = pipelineScript(scriptName)
-  if (!existsSync(script)) return Promise.reject(new Error(`Не найден скрипт ${scriptName}`))
-  return new Promise((resolve, reject) => {
-    const child = spawn(pythonBinary(), [script, ...args], { env: commandEnv(), stdio: ['ignore', 'pipe', 'pipe'] })
-    let stdout = ''
-    let stderr = ''
-    child.stdout?.setEncoding('utf8')
-    child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
-      stdout += chunk
-    })
-    child.stderr?.on('data', (chunk: string) => {
-      stderr += chunk
-    })
-    child.on('error', (error) => reject(error))
-    child.on('close', (code) => {
-      if (code !== 0) {
-        const lines = stderr
-          .trim()
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-        reject(new Error(lines.at(-1) || lines[0] || `Ошибка пайплайна (код ${code})`))
-        return
-      }
-      try {
-        const parsed = parse(JSON.parse(stdout))
-        if (!parsed) {
-          reject(new Error('Неверный ответ анализа'))
-          return
-        }
-        resolve(parsed)
-      } catch {
-        reject(new Error('Не удалось прочитать ответ анализа'))
-      }
-    })
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 680,
+    title: 'Нарезка',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 18 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#f2f2f3',
+    webPreferences: {
+      preload: path.join(import.meta.dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
   })
+
+  mainWindow.on('closed', () => {
+    stopCut()
+    mainWindow = null
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void mainWindow.loadFile(path.join(import.meta.dirname, '../renderer/index.html'))
+  }
+}
+
+function field(value: object, key: string): unknown {
+  return Reflect.get(value, key)
 }
 
 function parseVideoInsights(raw: unknown): IVideoInsights | null {
@@ -193,93 +146,6 @@ function isTranscriptWordList(value: unknown): value is ITranscriptWord[] {
       typeof field(item, 'start') === 'number' &&
       typeof field(item, 'end') === 'number'
   )
-}
-
-function parseVideoInfo(raw: unknown): IVideoInfo | null {
-  if (!raw || typeof raw !== 'object') return null
-  const duration = field(raw, 'duration')
-  const width = field(raw, 'width')
-  const height = field(raw, 'height')
-  const thumbnail = field(raw, 'thumbnail')
-  if (typeof duration !== 'number') return null
-  return {
-    exists: true,
-    duration,
-    width: typeof width === 'number' && width > 0 ? width : null,
-    height: typeof height === 'number' && height > 0 ? height : null,
-    thumbnailPath: typeof thumbnail === 'string' ? thumbnail : null
-  }
-}
-
-function parseSilenceAnalysis(raw: unknown): ISilenceAnalysis | null {
-  if (!raw || typeof raw !== 'object') return null
-  const duration = field(raw, 'duration')
-  const silences = field(raw, 'silences')
-  if (typeof duration !== 'number' || !Array.isArray(silences)) return null
-  const parsed: [number, number][] = []
-  for (const item of silences) {
-    if (Array.isArray(item) && typeof item[0] === 'number' && typeof item[1] === 'number') {
-      parsed.push([item[0], item[1]])
-    }
-  }
-  return { duration, silences: parsed }
-}
-
-function sendProgress(progress: ICutProgress): void {
-  mainWindow?.webContents.send('cut:progress', progress)
-}
-
-function parseStage(value: string): ICutStage | null {
-  return stages.find((stage) => stage === value) ?? null
-}
-
-function stopCut(): void {
-  const pid = cutProcess?.pid
-  if (!pid) return
-  try {
-    process.kill(-pid, 'SIGTERM')
-  } catch {
-    cutProcess?.kill('SIGTERM')
-  }
-}
-
-function projectFile(inputPath: string): string {
-  const name = createHash('sha256').update(inputPath).digest('hex').slice(0, 32)
-  return path.join(app.getPath('userData'), 'projects', `${name}.json`)
-}
-
-function createWindow(): void {
-  mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1100,
-    minHeight: 680,
-    title: 'Нарезка',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 18, y: 18 },
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#f2f2f3',
-    webPreferences: {
-      preload: path.join(import.meta.dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false
-    }
-  })
-
-  mainWindow.on('closed', () => {
-    stopCut()
-    mainWindow = null
-  })
-
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void mainWindow.loadFile(path.join(import.meta.dirname, '../renderer/index.html'))
-  }
-}
-
-function field(value: object, key: string): unknown {
-  return Reflect.get(value, key)
 }
 
 function isEnhancements(value: unknown): value is ICutEnhancements {
@@ -391,163 +257,6 @@ function isCutRequest(value: unknown): value is ICutRequest {
   )
 }
 
-function enhancementArgs(enhancements: ICutEnhancements): string[] {
-  const args = ['--look', enhancements.look]
-  if (enhancements.cleanAudio) args.push('--clean-audio')
-  if (enhancements.audioFade) args.push('--audio-fade')
-  if (enhancements.autoColor) args.push('--auto-color')
-  if (enhancements.zoomCuts && !enhancements.shotZoom) args.push('--zoom-cuts')
-  if (enhancements.shotZoom) args.push('--shot-zoom', '--shot-zoom-min', String(enhancements.shotZoomMinSeconds))
-  if (enhancements.keywords) args.push('--keywords')
-  if (enhancements.cutFillers) args.push('--cut-fillers')
-  if (enhancements.musicPath) {
-    args.push('--music', enhancements.musicPath, '--music-volume', String(enhancements.musicVolume))
-  }
-  return args
-}
-
-function runCut(request: ICutRequest): Promise<void> {
-  const script = pipelinePath()
-  if (!existsSync(script)) {
-    return Promise.reject(new Error('Не найден скрипт нарезки'))
-  }
-  if (!existsSync(request.inputPath)) {
-    return Promise.reject(new Error('Видео не найдено'))
-  }
-  const { musicPath } = request.enhancements
-  if (musicPath && !existsSync(musicPath)) {
-    return Promise.reject(new Error('Файл музыки не найден'))
-  }
-
-  return new Promise((resolve, reject) => {
-    let transcriptFile: string | null = null
-    if (request.transcriptWords && request.transcriptWords.length > 0) {
-      transcriptFile = path.join(os.tmpdir(), `cutter-transcript-${Date.now()}-${Math.random().toString(16).slice(2)}.json`)
-      writeFileSync(transcriptFile, JSON.stringify({ words: request.transcriptWords }), 'utf8')
-    }
-    const cleanupTranscript = () => {
-      if (!transcriptFile) return
-      try {
-        unlinkSync(transcriptFile)
-      } catch {
-        // ignore
-      }
-      transcriptFile = null
-    }
-    const child = spawn(
-      pythonBinary(),
-      [
-        script,
-        '--input',
-        request.inputPath,
-        '--output',
-        request.outputPath,
-        '--language',
-        request.language,
-        '--aspect',
-        request.aspect,
-        '--frame-fill',
-        request.frameFill,
-        '--crop-x',
-        String(request.cropX),
-        ...(request.hook ? ['--hook'] : []),
-        ...(request.hook && request.hookStart !== null && request.hookEnd !== null
-          ? ['--hook-start', String(request.hookStart), '--hook-end', String(request.hookEnd)]
-          : []),
-        ...(request.introTitle.trim()
-          ? ['--intro-title', request.introTitle.trim(), '--intro-subtitle', request.introSubtitle.trim()]
-          : []),
-        ...(request.cutSilence ? ['--min-silence', String(request.minSilenceSeconds)] : []),
-        ...(request.captions
-          ? [
-              '--caption-scale',
-              String(request.captionScale),
-              '--caption-style',
-              request.captionStyle,
-              '--caption-layout',
-              request.captionLayout,
-              '--caption-animation',
-              request.captionAnimation,
-              '--caption-position',
-              String(request.captionPosition),
-              '--caption-offset-x',
-              String(request.captionOffsetX),
-              '--caption-accent',
-              request.captionAccentColor,
-              '--caption-active-text',
-              request.captionActiveTextColor,
-              '--caption-text',
-              request.captionTextColor,
-              '--caption-keyword',
-              request.captionKeywordColor
-            ]
-          : ['--no-captions']),
-        ...(transcriptFile ? ['--transcript-file', transcriptFile] : []),
-        ...enhancementArgs(request.enhancements),
-        ...(request.previewSeconds ? ['--preview-seconds', String(request.previewSeconds)] : []),
-        ...(typeof request.clipStart === 'number' ? ['--clip-start', String(request.clipStart)] : []),
-        ...(typeof request.clipEnd === 'number' ? ['--clip-end', String(request.clipEnd)] : [])
-      ],
-      { detached: true, env: commandEnv(), stdio: ['ignore', 'pipe', 'pipe'] }
-    )
-    cutProcess = child
-
-    let errorText = ''
-    child.stdout?.setEncoding('utf8')
-    child.stderr?.setEncoding('utf8')
-
-    let stdoutBuffer = ''
-    const progress: ICutProgress = { message: '', stage: null, fraction: null }
-    child.stdout?.on('data', (chunk: string) => {
-      stdoutBuffer += chunk
-      const lines = stdoutBuffer.split('\n')
-      stdoutBuffer = lines.pop() ?? ''
-      for (const line of lines) {
-        const [kind, value = ''] = line.split('\t', 2)
-        if (kind === 'ERROR') {
-          errorText = value
-          continue
-        }
-        if (kind === 'STAGE') {
-          progress.stage = parseStage(value)
-          progress.fraction = null
-        } else if (kind === 'PROGRESS') {
-          const fraction = Number(value)
-          progress.fraction = Number.isFinite(fraction) ? fraction : null
-        } else if (kind === 'STATUS') {
-          progress.message = value
-        } else {
-          continue
-        }
-        sendProgress({ ...progress })
-      }
-    })
-    let stderrTail = ''
-    child.stderr?.on('data', (chunk: string) => {
-      stderrTail = (stderrTail + chunk).slice(-2000)
-    })
-
-    child.on('error', (error) => {
-      cutProcess = null
-      cleanupTranscript()
-      reject(error)
-    })
-    child.on('close', (code) => {
-      cutProcess = null
-      cleanupTranscript()
-      if (code === 0) {
-        resolve()
-        return
-      }
-      if (code === null || code === 143 || code === 15) {
-        reject(new Error('Остановлено'))
-        return
-      }
-      const lastStderrLine = stderrTail.trim().split('\n').pop()
-      reject(new Error(errorText || lastStderrLine || 'Не удалось собрать ролик'))
-    })
-  })
-}
 
 function mediaType(filePath: string): string {
   const types: Record<string, string> = {
@@ -656,7 +365,7 @@ app.whenReady().then(() => {
     const missing: IVideoInfo = { exists: false, duration: null, width: null, height: null, thumbnailPath: null }
     if (typeof inputPath !== 'string' || !existsSync(inputPath)) return missing
     try {
-      return await runPythonJson('thumbnail.py', ['--input', inputPath], parseVideoInfo)
+      return await videoInfo(inputPath)
     } catch {
       return { ...missing, exists: true }
     }
@@ -666,7 +375,7 @@ app.whenReady().then(() => {
     if (typeof inputPath !== 'string' || !existsSync(inputPath)) {
       return Promise.reject(new Error('Видео не найдено'))
     }
-    return runPythonJson('analyze.py', ['--input', inputPath], parseSilenceAnalysis)
+    return analyzeSilence(inputPath)
   })
 
   ipcMain.handle('cut:transcribe', (_event, inputPath: unknown, language: unknown) => {
@@ -702,9 +411,9 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('cut:start', async (_event, request: unknown) => {
-    if (cutProcess) throw new Error('Нарезка уже идёт')
+    if (isCutRunning()) throw new Error('Нарезка уже идёт')
     if (!isCutRequest(request)) throw new Error('Неверные параметры')
-    await runCut(request)
+    await runCut(request, sendProgress)
   })
 
   ipcMain.handle('cut:cancel', () => {
